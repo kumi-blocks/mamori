@@ -1,4 +1,4 @@
-# core-mamori
+# Mamori
 
 Binário do Mamori (守り, proteção), o controle de transações da plataforma Kumi. Antes de o dinheiro se mover, o seu sistema pergunta se a transação pode seguir. As suas regras e limites respondem `allow`, `deny` ou `review`, e o limite fica reservado até você dizer o que aconteceu.
 
