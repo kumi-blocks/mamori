@@ -28,6 +28,11 @@ func NewRoutes(commands *command.Commands, queries *query.Queries, license httpk
 }
 
 func (r *Routes) createPolicy(ctx context.Context, in *createPolicyInput) (*output[Policy], error) {
+	var problems httpkit.FieldErrors
+	problems.CheckText("body.name", in.Body.Name)
+	if err := problems.ToError(); err != nil {
+		return nil, err
+	}
 	draft, err := readContent(in.Body.Rules, in.Body.Limits)
 	if err != nil {
 		return nil, err

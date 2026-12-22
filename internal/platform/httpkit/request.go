@@ -19,6 +19,16 @@ func (f *FieldErrors) Add(field, message string) {
 	*f = append(*f, errs.FieldError{Field: field, Code: errs.InvalidField.Code, Message: message})
 }
 
+// CheckText refuses the NUL character, which Postgres cannot store.
+func (f *FieldErrors) CheckText(field string, values ...string) {
+	for _, value := range values {
+		if strings.ContainsRune(value, 0) {
+			f.Add(field, "must not have the NUL character")
+			return
+		}
+	}
+}
+
 func (f FieldErrors) ToError() error {
 	if len(f) == 0 {
 		return nil

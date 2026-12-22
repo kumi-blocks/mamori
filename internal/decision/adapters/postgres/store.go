@@ -1,0 +1,244 @@
+package postgres
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/kumi-blocks/libs/kumi-core/go/errs"
+	"github.com/kumi-blocks/libs/kumi-core/go/ids"
+	pgstore "github.com/kumi-blocks/libs/kumi-store/go/postgres"
+	"github.com/kumi-blocks/libs/kumi-tenancy/go/tenancy"
+
+	"github.com/kumi-blocks/mamori/internal/decision/domain"
+	"github.com/kumi-blocks/mamori/internal/platform/pgtx"
+	"github.com/kumi-blocks/mamori/internal/policy/policyapi"
+)
+
+// Store is the decisions and counters of the tenant in ctx. Row level security keeps every query to that tenant.
+type Store struct {
+	pgtx.Runner
+	policies policyapi.Policies
+}
+
+var (
+	_ domain.Store  = (*Store)(nil)
+	_ domain.Reader = (*Store)(nil)
+)
+
+func NewStore(db *pgstore.DB, policies policyapi.Policies) *Store {
+	return &Store{Runner: pgtx.NewRunner(db), policies: policies}
+}
+
+const (
+	tryLockRequest = `SELECT pg_try_advisory_xact_lock(hashtextextended($1 || ' decision ' || $2 || ' ' || $3, 0))`
+
+	decisionColumns = `id, client_id, idempotency_key, request_hash, context, operation, asset, amount, policy_id, policy_version,
+mode, status, attempt, outcome, verdict, findings, late, confirmed_amount, created_at, decided_at, expires_at, settled_at`
+
+	selectDecision = `SELECT ` + decisionColumns + ` FROM decisions `
+
+	insertDecision = `INSERT INTO decisions (tenant_id, ` + decisionColumns + `)
+VALUES (current_setting('kumi.tenant_id')::uuid, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18,
+$19, $20, $21, $22)`
+
+	updateAttempt = `UPDATE decisions SET policy_id = $2, policy_version = $3, mode = $4, status = $5, attempt = $6, outcome = $7,
+verdict = $8, findings = $9, decided_at = $10, expires_at = $11, settled_at = $12
+WHERE id = $1`
+
+	updateSettled = `UPDATE decisions SET status = $2, late = $3, confirmed_amount = $4, settled_at = $5 WHERE id = $1`
+
+	insertRequest = `INSERT INTO decision_requests (tenant_id, decision_id, request, created_at)
+VALUES (current_setting('kumi.tenant_id')::uuid, $1, $2, $3)
+ON CONFLICT (tenant_id, decision_id) DO NOTHING`
+
+	insertReservations = `INSERT INTO decision_reservations
+(tenant_id, decision_id, attempt, limit_key, subject, period_start, measure, value, ceiling)
+SELECT current_setting('kumi.tenant_id')::uuid, $1, $2, r.*
+FROM unnest($3::text[], $4::text[], $5::date[], $6::text[], $7::bigint[], $8::bigint[]) AS r`
+
+	selectReservations = `SELECT r.limit_key, r.subject, r.period_start, r.measure, r.value, r.ceiling
+FROM decisions d JOIN decision_reservations r ON r.tenant_id = d.tenant_id AND r.decision_id = d.id AND r.attempt = d.attempt
+WHERE d.id = $1`
+
+	whereNextLapsed = `WHERE status IN ('reserved', 'in_review') AND expires_at <= $1 AND id <> ALL($2::uuid[])
+ORDER BY expires_at LIMIT 1 FOR UPDATE SKIP LOCKED`
+)
+
+// Open reads everything a request starts from in one round trip. The lock is a statement of its own before the read, so
+// the read sees what the last holder of the key committed.
+func (s *Store) Open(ctx context.Context, key domain.Key, contextName string) (domain.Opening, error) {
+	var out domain.Opening
+	err := s.Write(ctx, "open_decision", func(ctx context.Context, tx pgx.Tx) error {
+		tenant, err := tenancy.Require(ctx)
+		if err != nil {
+			return err
+		}
+		var locked bool
+		batch := &pgx.Batch{}
+		batch.Queue(tryLockRequest, tenant.ID.String(), key.ClientID, key.Value).QueryRow(func(row pgx.Row) error {
+			return row.Scan(&locked)
+		})
+		batch.Queue(selectDecision+`WHERE client_id = $1 AND idempotency_key = $2`, key.ClientID, key.Value).QueryRow(func(row pgx.Row) error {
+			decision, scanErr := scanDecision(row)
+			if errors.Is(scanErr, pgx.ErrNoRows) {
+				return nil
+			}
+			out.Existing = &decision
+			return scanErr
+		})
+		s.policies.QueueInForce(batch, contextName, &out.InForce)
+		if err = tx.SendBatch(ctx, batch).Close(); err != nil {
+			return err
+		}
+		if !locked {
+			return errs.New(errs.IdempotencyInProgress, "")
+		}
+		return nil
+	})
+	if err != nil {
+		return domain.Opening{}, err
+	}
+	return out, nil
+}
+
+func (s *Store) ReadInForce(ctx context.Context, contextName string) (policyapi.InForce, error) {
+	var out policyapi.InForce
+	err := s.Read(ctx, "read_in_force", func(ctx context.Context, tx pgx.Tx) error {
+		batch := &pgx.Batch{}
+		s.policies.QueueInForce(batch, contextName, &out)
+		return tx.SendBatch(ctx, batch).Close()
+	})
+	return out, err
+}
+
+func (s *Store) LoadPolicy(ctx context.Context, inForce policyapi.InForce) (*policyapi.Compiled, error) {
+	var out *policyapi.Compiled
+	err := s.Read(ctx, "load_policy", func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		out, err = s.policies.Load(ctx, tx, inForce)
+		return err
+	})
+	return out, err
+}
+
+func (s *Store) LockDecision(ctx context.Context, id ids.UUID, clientID string) (domain.Decision, []domain.Reservation, error) {
+	var (
+		decision     domain.Decision
+		reservations []domain.Reservation
+	)
+	err := s.Write(ctx, "lock_decision", func(ctx context.Context, tx pgx.Tx) error {
+		batch := &pgx.Batch{}
+		batch.Queue(selectDecision+`WHERE id = $1 AND client_id = $2 FOR UPDATE`, id, clientID).QueryRow(func(row pgx.Row) error {
+			var scanErr error
+			decision, scanErr = scanDecision(row)
+			return scanErr
+		})
+		queueReservations(batch, id, &reservations)
+		return tx.SendBatch(ctx, batch).Close()
+	})
+	return decision, reservations, toNotFound(err)
+}
+
+func (s *Store) LockNextLapsed(ctx context.Context, now time.Time, skip []ids.UUID) (domain.Decision, []domain.Reservation, bool, error) {
+	var (
+		decision     domain.Decision
+		reservations []domain.Reservation
+	)
+	if skip == nil {
+		skip = []ids.UUID{}
+	}
+	err := s.Write(ctx, "lock_next_lapsed", func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		if decision, err = scanDecision(tx.QueryRow(ctx, selectDecision+whereNextLapsed, now, skip)); err != nil {
+			return err
+		}
+		batch := &pgx.Batch{}
+		queueReservations(batch, decision.ID, &reservations)
+		return tx.SendBatch(ctx, batch).Close()
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return domain.Decision{}, nil, false, nil
+	}
+	return decision, reservations, err == nil, err
+}
+
+func queueReservations(batch *pgx.Batch, decisionID ids.UUID, out *[]domain.Reservation) {
+	batch.Queue(selectReservations, decisionID).Query(func(rows pgx.Rows) error {
+		found, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (domain.Reservation, error) {
+			var r domain.Reservation
+			err := row.Scan(&r.Key, &r.Subject, &r.Period, &r.Measure, &r.Value, &r.Ceiling)
+			return r, err
+		})
+		domain.SortReservations(found)
+		*out = found
+		return err
+	})
+}
+
+func (s *Store) CreateDecision(ctx context.Context, d domain.Decision, request domain.Request, reservations []domain.Reservation) error {
+	findings, err := json.Marshal(d.Findings)
+	if err != nil {
+		return fmt.Errorf("decision: encode findings: %w", err)
+	}
+	return s.save(ctx, "create_decision", d, request, reservations, func(batch *pgx.Batch) {
+		batch.Queue(insertDecision, d.ID, d.ClientID, d.IdempotencyKey, d.RequestHash, d.Context, d.Operation, d.Asset, d.Amount,
+			d.PolicyID, d.PolicyVersion, d.Mode, d.Status, d.Attempt, d.Outcome, d.Verdict, findings, d.Late, d.ConfirmedAmount,
+			d.CreatedAt, d.DecidedAt, d.ExpiresAt, d.SettledAt)
+	})
+}
+
+func (s *Store) SaveAttempt(ctx context.Context, d domain.Decision, request domain.Request, reservations []domain.Reservation) error {
+	findings, err := json.Marshal(d.Findings)
+	if err != nil {
+		return fmt.Errorf("decision: encode findings: %w", err)
+	}
+	return s.save(ctx, "save_attempt", d, request, reservations, func(batch *pgx.Batch) {
+		batch.Queue(updateAttempt, d.ID, d.PolicyID, d.PolicyVersion, d.Mode, d.Status, d.Attempt, d.Outcome, d.Verdict, findings,
+			d.DecidedAt, d.ExpiresAt, d.SettledAt)
+	})
+}
+
+func (s *Store) save(ctx context.Context, operation string, d domain.Decision, request domain.Request, reservations []domain.Reservation, queueDecision func(*pgx.Batch)) error {
+	encoded, err := json.Marshal(request)
+	if err != nil {
+		return fmt.Errorf("decision: encode request: %w", err)
+	}
+	return s.Write(ctx, operation, func(ctx context.Context, tx pgx.Tx) error {
+		batch := &pgx.Batch{}
+		queueDecision(batch)
+		batch.Queue(insertRequest, d.ID, encoded, d.DecidedAt)
+		if len(reservations) > 0 {
+			c := toColumns(reservations)
+			batch.Queue(insertReservations, d.ID, d.Attempt, c.keys, c.subjects, c.periods, c.measures, c.values, c.ceilings)
+		}
+		return tx.SendBatch(ctx, batch).Close()
+	})
+}
+
+func (s *Store) SaveSettled(ctx context.Context, d domain.Decision) error {
+	return s.Write(ctx, "save_settled", func(ctx context.Context, tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, updateSettled, d.ID, d.Status, d.Late, d.ConfirmedAmount, d.SettledAt)
+		return err
+	})
+}
+
+func scanDecision(row pgx.Row) (domain.Decision, error) {
+	var (
+		d        domain.Decision
+		findings []byte
+	)
+	err := row.Scan(&d.ID, &d.ClientID, &d.IdempotencyKey, &d.RequestHash, &d.Context, &d.Operation, &d.Asset, &d.Amount,
+		&d.PolicyID, &d.PolicyVersion, &d.Mode, &d.Status, &d.Attempt, &d.Outcome, &d.Verdict, &findings, &d.Late, &d.ConfirmedAmount,
+		&d.CreatedAt, &d.DecidedAt, &d.ExpiresAt, &d.SettledAt)
+	if err != nil {
+		return domain.Decision{}, err
+	}
+	if err = json.Unmarshal(findings, &d.Findings); err != nil {
+		return domain.Decision{}, fmt.Errorf("decision: decode findings of %s: %w", d.ID, err)
+	}
+	return d, nil
+}

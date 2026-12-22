@@ -20,6 +20,8 @@ const (
 	ScopePoliciesRead    auth.Permission = "mamori:policies:read"
 	ScopePoliciesWrite   auth.Permission = "mamori:policies:write"
 	ScopePoliciesPublish auth.Permission = "mamori:policies:publish"
+	ScopeDecisionsRead   auth.Permission = "mamori:decisions:read"
+	ScopeDecisionsWrite  auth.Permission = "mamori:decisions:write"
 )
 
 // PageLabel names the console page a scope serves, in both languages of the profile editor (ADR 32, 2.1).
@@ -32,9 +34,13 @@ type PageLabel struct {
 var (
 	customerCallers = []auth.Caller{auth.CallerPerson, auth.CallerApp}
 	peopleOnly      = []auth.Caller{auth.CallerPerson}
+	appsOnly        = []auth.Caller{auth.CallerApp}
 )
 
-var pagePolicies = PageLabel{EN: "Policies", PT: "Políticas"}
+var (
+	pagePolicies  = PageLabel{EN: "Policies", PT: "Políticas"}
+	pageDecisions = PageLabel{EN: "Decisions", PT: "Decisões"}
+)
 
 // ScopeDeclaration is one scope of the contract. Kagi builds its catalog from it (ADR 32, 2.2) and gives the scope only to
 // Callers; kumi-auth refuses everybody else on its routes (ADR 42).
@@ -54,6 +60,14 @@ type ScopeBlock struct {
 }
 
 var declaredScopes = ScopeBlock{Module: module, Scopes: []ScopeDeclaration{
+	{
+		Name: ScopeDecisionsRead, Label: pageDecisions, Callers: customerCallers, Tenant: auth.ReachOwn,
+		Description: "Read decisions and what was asked in each one",
+	},
+	{
+		Name: ScopeDecisionsWrite, Label: pageDecisions, Callers: appsOnly, Tenant: auth.ReachOwn,
+		Description: "Ask for decisions, confirm and release them", Marks: []string{MarkMoney},
+	},
 	{
 		Name: ScopePoliciesRead, Label: pagePolicies, Callers: customerCallers, Tenant: auth.ReachOwn,
 		Description: "Read policies, their versions and the contexts that use them",

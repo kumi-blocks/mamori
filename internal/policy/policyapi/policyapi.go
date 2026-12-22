@@ -37,7 +37,9 @@ const (
 	KeyGroup   = domain.KeyGroup
 	KeyID      = domain.KeyID
 
-	MaxMetadataEntries = domain.MaxMetadataEntries
+	MaxMetadataEntries     = domain.MaxMetadataEntries
+	MaxMetadataKeyLength   = domain.MaxMetadataKeyLength
+	MaxMetadataValueLength = domain.MaxMetadataValueLength
 )
 
 // InForce is the version a context decides with now.

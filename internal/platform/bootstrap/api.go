@@ -18,7 +18,12 @@ import (
 	pgstore "github.com/kumi-blocks/libs/kumi-store/go/postgres"
 	tenantregistry "github.com/kumi-blocks/libs/kumi-tenancy/go/registry"
 	"github.com/kumi-blocks/libs/kumi-tenancy/go/tenancy"
+	"go.opentelemetry.io/otel"
 
+	decisionpg "github.com/kumi-blocks/mamori/internal/decision/adapters/postgres"
+	decisioncommand "github.com/kumi-blocks/mamori/internal/decision/command"
+	decisionhttp "github.com/kumi-blocks/mamori/internal/decision/httpapi"
+	decisionquery "github.com/kumi-blocks/mamori/internal/decision/query"
 	"github.com/kumi-blocks/mamori/internal/platform/httpkit"
 	policypg "github.com/kumi-blocks/mamori/internal/policy/adapters/postgres"
 	policycommand "github.com/kumi-blocks/mamori/internal/policy/command"
@@ -60,9 +65,20 @@ type RouteOptions struct {
 
 // ListRoutes are the operations of every module.
 func ListRoutes(db *pgstore.DB, opts RouteOptions) ([]httpkit.Registrar, error) {
+	system := clock.System()
 	policies := policypg.NewStore(db)
+	compiled, err := policypg.NewCompiledPolicies(opts.CompiledPolicies)
+	if err != nil {
+		return nil, err
+	}
+	metrics, err := decisioncommand.NewMetrics(otel.GetMeterProvider())
+	if err != nil {
+		return nil, err
+	}
+	decisions := decisionpg.NewStore(db, compiled)
 	return []httpkit.Registrar{
-		policyhttp.NewRoutes(policycommand.New(policies, policies, policies, clock.System()), policyquery.New(policies), opts.License, opts.Logger),
+		policyhttp.NewRoutes(policycommand.New(policies, policies, policies, system), policyquery.New(policies), opts.License, opts.Logger),
+		decisionhttp.NewRoutes(decisioncommand.New(decisions, system, metrics), decisionquery.New(decisions), system, opts.Logger),
 	}, nil
 }
 

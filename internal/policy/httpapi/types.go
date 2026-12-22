@@ -122,13 +122,15 @@ type ContextPage struct {
 func readContent(rules []RuleBody, limits []LimitBody) (domain.Content, error) {
 	var problems httpkit.FieldErrors
 	out := domain.Content{Rules: make([]domain.Rule, 0, len(rules)), Limits: make([]domain.Limit, 0, len(limits))}
-	for _, r := range rules {
+	for i, r := range rules {
+		problems.CheckText(fmt.Sprintf("body.rules[%d]", i), readOptional(r.Description), r.Expression)
 		out.Rules = append(out.Rules, domain.Rule{
 			Code: r.Code, Description: readOptional(r.Description), Asset: readOptional(r.Asset), Expression: r.Expression,
 			Effect: domain.Effect(r.Effect),
 		})
 	}
 	for i, l := range limits {
+		problems.CheckText(fmt.Sprintf("body.limits[%d]", i), readOptional(l.Description), readOptional(l.Timezone))
 		ceiling, err := strconv.ParseInt(l.Ceiling, 10, 64)
 		if err != nil {
 			problems.Add(fmt.Sprintf("body.limits[%d].ceiling", i), "must fit in a 64-bit integer")
