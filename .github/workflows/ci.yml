@@ -10,6 +10,7 @@ on:
   push:
     branches: [develop]
     paths-ignore: ['**.md', 'docs/**']
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
