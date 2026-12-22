@@ -1,0 +1,33 @@
+name: openapi
+
+# The contract is generated from the code (huma, ADR 10). Pull requests to develop check drift, lint and breaking changes
+# against the contract published in kumi-api-docs; the label api-breaking lets a breaking change through. A push to
+# develop that changes api/openapi/mamori.v1.yaml opens or updates the docs pull request (ADR 38).
+on:
+  pull_request:
+    branches: [develop]
+    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
+    paths: ['api/openapi/**', 'internal/**', 'cmd/**', 'go.mod', '.github/workflows/openapi.yml']
+  push:
+    branches: [develop]
+    paths: ['api/openapi/mamori.v1.yaml', '.github/workflows/openapi.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  openapi:
+    if: ${{ !github.event.pull_request.draft }}
+    uses: kumi-blocks/tools/.github/workflows/openapi-publish.yml@develop
+    with:
+      service: mamori
+      title: Transaction control
+      route-prefix: /mamori
+      language: go
+      export-command: go run ./cmd/core-mamori openapi
+      contract: api/openapi/mamori.v1.yaml
+      allow-breaking: ${{ contains(github.event.pull_request.labels.*.name, 'api-breaking') }}
+    secrets:
+      KUMI_APP_ID: ${{ secrets.KUMI_APP_ID }}
+      KUMI_APP_PRIVATE_KEY: ${{ secrets.KUMI_APP_PRIVATE_KEY }}
