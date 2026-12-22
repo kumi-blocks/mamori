@@ -15,6 +15,13 @@ const (
 	MarkFreshMFA = auth.MarkFreshMFA
 )
 
+// The scopes of the public contract.
+const (
+	ScopePoliciesRead    auth.Permission = "mamori:policies:read"
+	ScopePoliciesWrite   auth.Permission = "mamori:policies:write"
+	ScopePoliciesPublish auth.Permission = "mamori:policies:publish"
+)
+
 // PageLabel names the console page a scope serves, in both languages of the profile editor (ADR 32, 2.1).
 type PageLabel struct {
 	EN string `json:"en"`
@@ -22,7 +29,12 @@ type PageLabel struct {
 }
 
 // customerCallers act on the tenant of their token only. An operator is a person there, in its own tenant (ADR 42).
-var customerCallers = []auth.Caller{auth.CallerPerson, auth.CallerApp}
+var (
+	customerCallers = []auth.Caller{auth.CallerPerson, auth.CallerApp}
+	peopleOnly      = []auth.Caller{auth.CallerPerson}
+)
+
+var pagePolicies = PageLabel{EN: "Policies", PT: "Políticas"}
 
 // ScopeDeclaration is one scope of the contract. Kagi builds its catalog from it (ADR 32, 2.2) and gives the scope only to
 // Callers; kumi-auth refuses everybody else on its routes (ADR 42).
@@ -41,7 +53,20 @@ type ScopeBlock struct {
 	Scopes []ScopeDeclaration `json:"scopes"`
 }
 
-var declaredScopes = ScopeBlock{Module: module}
+var declaredScopes = ScopeBlock{Module: module, Scopes: []ScopeDeclaration{
+	{
+		Name: ScopePoliciesRead, Label: pagePolicies, Callers: customerCallers, Tenant: auth.ReachOwn,
+		Description: "Read policies, their versions and the contexts that use them",
+	},
+	{
+		Name: ScopePoliciesWrite, Label: pagePolicies, Callers: customerCallers, Tenant: auth.ReachOwn,
+		Description: "Create policies and edit their drafts", Marks: []string{MarkStepUp},
+	},
+	{
+		Name: ScopePoliciesPublish, Label: pagePolicies, Callers: peopleOnly, Tenant: auth.ReachOwn,
+		Description: "Publish and revert policies, and choose the policy and mode of a context", Marks: []string{MarkFreshMFA},
+	},
+}}
 
 // ReadScopeBlock is the x-kumi-scopes block of the contract: every scope an operation of Mamori requires.
 func ReadScopeBlock() ScopeBlock {

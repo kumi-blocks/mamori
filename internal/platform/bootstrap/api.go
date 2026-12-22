@@ -11,6 +11,7 @@ import (
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
 	"github.com/kumi-blocks/libs/kumi-auth/go/accessaudit"
 	"github.com/kumi-blocks/libs/kumi-auth/go/auth"
+	"github.com/kumi-blocks/libs/kumi-core/go/clock"
 	"github.com/kumi-blocks/libs/kumi-core/go/errs"
 	"github.com/kumi-blocks/libs/kumi-core/go/ids"
 	"github.com/kumi-blocks/libs/kumi-ratelimit/go/ratelimit"
@@ -19,6 +20,10 @@ import (
 	"github.com/kumi-blocks/libs/kumi-tenancy/go/tenancy"
 
 	"github.com/kumi-blocks/mamori/internal/platform/httpkit"
+	policypg "github.com/kumi-blocks/mamori/internal/policy/adapters/postgres"
+	policycommand "github.com/kumi-blocks/mamori/internal/policy/command"
+	policyhttp "github.com/kumi-blocks/mamori/internal/policy/httpapi"
+	policyquery "github.com/kumi-blocks/mamori/internal/policy/query"
 )
 
 const (
@@ -55,7 +60,10 @@ type RouteOptions struct {
 
 // ListRoutes are the operations of every module.
 func ListRoutes(db *pgstore.DB, opts RouteOptions) ([]httpkit.Registrar, error) {
-	return nil, nil
+	policies := policypg.NewStore(db)
+	return []httpkit.Registrar{
+		policyhttp.NewRoutes(policycommand.New(policies, policies, policies, clock.System()), policyquery.New(policies), opts.License, opts.Logger),
+	}, nil
 }
 
 type APIRouterConfig struct {
