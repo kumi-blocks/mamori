@@ -1,0 +1,87 @@
+# core-mamori
+
+Binário do Mamori (守り, proteção), o controle de transações da plataforma Kumi. Antes de o dinheiro se mover, o seu sistema pergunta se a transação pode seguir. As suas regras e limites respondem `allow`, `deny` ou `review`, e o limite fica reservado até você dizer o que aconteceu.
+
+O Mamori é um produto por si só: funciona com qualquer ledger ou gateway. Ele não move dinheiro e não lê saldo.
+
+| `RUN_MODE` | O que roda |
+|---|---|
+| `api` | as rotas de `/mamori/v1` |
+| `worker` | `MAMORI_WORKERS=relay,expiry,cleanup`: publica os eventos, devolve as reservas vencidas e apaga o que passou do prazo |
+| `all` | os dois no mesmo processo |
+
+## Como funciona
+
+1. Uma pessoa escreve uma **política**, com regras em [CEL](https://cel.dev) e limites, e a publica. Uma versão publicada não muda. Reverter publica de novo o conteúdo de uma versão anterior.
+2. Ela liga a política a um **contexto**, o nome de um fluxo seu (`pix-out`, por exemplo), em um destes modos:
+
+   | Modo | Efeito |
+   |---|---|
+   | `enforce` | Bloqueia |
+   | `advisory` | Responde sempre `allow`. `verdict` mostra o que a política faria, e os limites contam |
+   | `off` | Não avalia nem conta nada |
+
+3. O seu app chama `POST /mamori/v1/decisions` com `Idempotency-Key` antes de cada transação e obedece a um campo só, `outcome`.
+4. Depois de um `allow`, ele confirma (`/confirm`) ou libera (`/release`). Sem nenhum dos dois, a reserva volta ao limite em 15 minutos, ou no prazo que o pedido escolheu.
+
+Os limites são por valor ou por quantidade; por transação, dia, semana ou mês; no fuso que você escolher, com janela de horário opcional; para cada conta, grupo ou para o contexto inteiro. Duas decisões simultâneas não passam juntas de um teto.
+
+As regras completas de comportamento estão em [docs/domain-rules.md](docs/domain-rules.md).
+
+## API
+
+| Rota | Escopo |
+|---|---|
+| `POST /policies`, `PUT /policies/{policy_id}/draft` | `mamori:policies:write` |
+| `GET /policies`, `/policies/{policy_id}`, `/policies/{policy_id}/versions`, `/policies/{policy_id}/versions/{version}` e `GET /contexts` | `mamori:policies:read` |
+| `POST /policies/{policy_id}/publish`, `/policies/{policy_id}/revert` e `PUT /contexts/{context}` | `mamori:policies:publish` |
+| `POST /decisions`, `/decisions/{decision_id}/confirm`, `/decisions/{decision_id}/release`, `GET /decisions/{decision_id}/outcome` e `POST /evaluations` | `mamori:decisions:write` |
+| `GET /decisions` e `/decisions/{decision_id}` | `mamori:decisions:read` |
+
+Todas ficam em `/mamori/v1`. Quem pode chamar cada uma está em `api/openapi/mamori.v1.access.csv`, e o contrato, em `api/openapi/mamori.v1.yaml`. O Swagger UI fica em `/mamori/v1/docs` (`API_DOCS_MODE`: `protected` exige token, `public`, `off`).
+
+O contrato sai do código: `make openapi` regrava os dois arquivos.
+
+## Eventos
+
+| Tópico | Quando |
+|---|---|
+| `mamori.decision.v1` | Uma decisão saiu `deny` ou `review` |
+| `mamori.policy.v1` | Uma versão foi publicada, por publicação ou reversão |
+| `mamori.audit.v1` | Publicação, reversão, mudança de contexto e recusa, para a trilha de auditoria |
+
+Nenhum evento leva contas, metadados ou quem iniciou a transação.
+
+## Configuração
+
+| Variável | Padrão | Para quê |
+|---|---|---|
+| `DATABASE_URL` | | Papel da API no Postgres. Não pode ser superusuário, `BYPASSRLS` nem dono das tabelas |
+| `MAMORI_JOBS_DATABASE_URL` | | Papel dos workers, diferente do da API |
+| `DATABASE_SCHEMA` | `mamori` | Base do schema, `<base>_mamori` |
+| `MAMORI_WORKERS` | `relay,expiry,cleanup` | Workers que este processo roda |
+| `MAMORI_REQUEST_RETENTION` | `2160h` | Por quanto tempo o pedido completo de uma decisão é guardado |
+| `MAMORI_EXPIRY_INTERVAL` | `5s` | Intervalo entre duas buscas por reservas vencidas |
+| `MAMORI_EXPIRY_BATCH` | `500` | Máximo de decisões que um tenant vence por busca |
+| `MAMORI_COMPILED_POLICIES` | `1000` | Versões de política compiladas que cada instância mantém |
+
+O processo não sobe sem uma licença que tenha o produto `mamori`. Com a licença vencida ele sobe e decide, e só a criação de políticas é recusada.
+
+## Rodar
+
+O perfil `local` (`config/local.env`) roda na sua máquina contra a infra do ambiente de dev:
+
+```bash
+export KUMI_DEV_HOST=<host do ambiente de dev>
+make run
+```
+
+`make run` emite a licença de desenvolvimento, cria e migra o banco `mamori_<usuário>` e sobe API e workers em `:8170`, com o admin em `:8171`. Ele precisa dos repositórios `tools` e `libs` clonados ao lado deste.
+
+## Testar
+
+| Comando | O que roda |
+|---|---|
+| `make test` | testes de unidade e do contrato |
+| `make test-integration` | a API e os workers contra um Postgres do Testcontainers |
+| `make lint` | gofmt, `go vet`, golangci-lint, Squawk nas migrações e vacuum no contrato |

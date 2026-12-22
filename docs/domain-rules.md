@@ -1,0 +1,47 @@
+# Domain rules of Mamori
+
+What the service does and must keep doing. ADR 43 of `kumi-blocks/architecture` says why. Update this file in the
+same commit that changes the behavior.
+
+## Scope
+
+- Mamori decides, reserves limits and records. It does not move money, read balances or call Kura, and works for a tenant that contracted nothing else.
+- Contexts that start with `kura:` are refused until the ledger integration exists.
+
+## Policies
+
+- Every rule runs and the most severe effect wins: `deny`, `review`, `allow`. No match and no exceeded limit is `allow`.
+- Any error while a rule runs is inconclusive and gives `review`. So does a limit per account or group without that field. A missing field never becomes `allow`.
+- A rule that reads `amount` names its asset, and runs only for it.
+- A published version never changes. The version in force is read in the transaction of each decision; only compiled versions are cached.
+- Draft edits and publishes are guarded by the draft `revision`, reverts by the version in force, contexts by their own `revision`. Repeating a call that already happened answers what it did.
+- A counter belongs to the code, measure, asset, period, timezone, window and `per` of its limit. A new ceiling or `on_exceed` keeps what was used; any other change starts from zero.
+
+## Limits
+
+- The clock is the server's. Periods are calendar dates in the timezone of the limit; a week starts on Monday.
+- A window that crosses midnight belongs to the date it opened, for the day, the week and the month.
+- `reserved + confirmed` never passes the ceiling in `enforce`, except by a confirm that came late or with a higher amount. `mamori_limit_overrun_ratio` shows how far.
+
+## Decisions
+
+| Status | Same key and request again | `confirm` | `release` |
+|---|---|---|---|
+| `reserved` | same answer | `confirmed` | `released` |
+| `in_review` | same answer | refused | refused |
+| `denied` | same answer | refused | refused |
+| `confirmed` | `settled` | same answer | refused |
+| `released` | evaluated again, `attempt` + 1 | refused | same answer |
+| `expired` | evaluated again, `attempt` + 1 | `confirmed`, `late` (never after a review) | same answer |
+
+- A decision past `expires_at` behaves as `expired` before the worker gets to it. Until then its limits stay taken, which errs to the safe side.
+- The same key with another request is refused. A key belongs to the client that sent it, and only that client confirms, releases or reads the outcome.
+- A `deny` or a `review` reserves nothing. A `review` expires in 24 hours.
+- In `advisory` the outcome is always `allow`, the verdict tells the truth and the limits count past their ceiling. In `off` nothing is evaluated or counted.
+- A confirm counts in the period the decision was made in, with the real amount.
+
+## Data
+
+- The full request is deleted after 90 days (`MAMORI_REQUEST_RETENTION`). The decision stays.
+- A counter is deleted 40 days after its period started, once nothing is reserved in it.
+- No event has the accounts, the initiator or the metadata of a request. `mamori.decision.v1` has only `deny` and `review`.

@@ -37,7 +37,6 @@ type Initiator struct {
 	ID string `json:"id" doc:"Your id of the person who started the transaction" minLength:"1" maxLength:"255"`
 }
 
-// Transaction is what a decision is about.
 type Transaction struct {
 	Context     string     `json:"context" doc:"The flow this transaction belongs to. It chooses the policy." pattern:"^[a-z0-9][a-z0-9_.:-]{0,127}$" example:"pix-out"`
 	Operation   string     `json:"operation" doc:"Your name for the kind of transaction" pattern:"^[a-z0-9][a-z0-9_.:-]{0,63}$" example:"transfer"`
@@ -63,7 +62,6 @@ type releaseDecisionRequest struct {
 	Attempt int64 "json:\"attempt\" doc:\"The `attempt` of the answer you acted on\" minimum:\"1\""
 }
 
-// Finding is a rule or limit behind the verdict.
 type Finding struct {
 	Kind   string `json:"kind" enum:"rule,limit"`
 	Code   string `json:"code" doc:"The code of the rule or limit in the policy"`
@@ -76,7 +74,6 @@ type PolicyRef struct {
 	Version int64    `json:"version"`
 }
 
-// DecisionAnswer is what a caller does now.
 type DecisionAnswer struct {
 	ID              ids.UUID   `json:"id" format:"uuid"`
 	Attempt         int64      `json:"attempt" doc:"Goes up each time the request is evaluated again. Send it in confirm and release."`
@@ -99,7 +96,6 @@ type Evaluation struct {
 	Findings []Finding `json:"findings"`
 }
 
-// DecisionRecord is a decision as the history shows it.
 type DecisionRecord struct {
 	ID              ids.UUID   `json:"id" format:"uuid"`
 	Context         string     `json:"context"`
@@ -136,8 +132,8 @@ type DecisionRequest struct {
 }
 
 type DecisionPage struct {
-	Items []DecisionRecord `json:"items"`
-	Page  httpkit.PageInfo `json:"page"`
+	Data []DecisionRecord `json:"data"`
+	Page httpkit.PageInfo `json:"page"`
 }
 
 func readTransaction(body Transaction) (domain.Request, error) {

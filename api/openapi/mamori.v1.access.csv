@@ -1,0 +1,27 @@
+route,caller,scope,tenant,grants,second_factor
+GET /mamori/v1/contexts,app,mamori:policies:read,own,,
+GET /mamori/v1/contexts,person,mamori:policies:read,own,,
+GET /mamori/v1/decisions,app,mamori:decisions:read,own,,
+GET /mamori/v1/decisions,person,mamori:decisions:read,own,,
+GET /mamori/v1/decisions/{decision_id},app,mamori:decisions:read,own,,
+GET /mamori/v1/decisions/{decision_id},person,mamori:decisions:read,own,,
+GET /mamori/v1/decisions/{decision_id}/outcome,app,mamori:decisions:write,own,,money
+GET /mamori/v1/policies,app,mamori:policies:read,own,,
+GET /mamori/v1/policies,person,mamori:policies:read,own,,
+GET /mamori/v1/policies/{policy_id},app,mamori:policies:read,own,,
+GET /mamori/v1/policies/{policy_id},person,mamori:policies:read,own,,
+GET /mamori/v1/policies/{policy_id}/versions,app,mamori:policies:read,own,,
+GET /mamori/v1/policies/{policy_id}/versions,person,mamori:policies:read,own,,
+GET /mamori/v1/policies/{policy_id}/versions/{version},app,mamori:policies:read,own,,
+GET /mamori/v1/policies/{policy_id}/versions/{version},person,mamori:policies:read,own,,
+POST /mamori/v1/decisions,app,mamori:decisions:write,own,,money
+POST /mamori/v1/decisions/{decision_id}/confirm,app,mamori:decisions:write,own,,money
+POST /mamori/v1/decisions/{decision_id}/release,app,mamori:decisions:write,own,,money
+POST /mamori/v1/evaluations,app,mamori:decisions:write,own,,money
+POST /mamori/v1/policies,app,mamori:policies:write,own,,step_up
+POST /mamori/v1/policies,person,mamori:policies:write,own,,step_up
+POST /mamori/v1/policies/{policy_id}/publish,person,mamori:policies:publish,own,,fresh_mfa
+POST /mamori/v1/policies/{policy_id}/revert,person,mamori:policies:publish,own,,fresh_mfa
+PUT /mamori/v1/contexts/{context},person,mamori:policies:publish,own,,fresh_mfa
+PUT /mamori/v1/policies/{policy_id}/draft,app,mamori:policies:write,own,,step_up
+PUT /mamori/v1/policies/{policy_id}/draft,person,mamori:policies:write,own,,step_up

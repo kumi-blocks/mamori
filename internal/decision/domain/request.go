@@ -32,7 +32,6 @@ func (p Party) toFields() map[string]string {
 	return fields
 }
 
-// Request is the transaction a caller asks about.
 type Request struct {
 	Context     string            `json:"context"`
 	Operation   string            `json:"operation"`

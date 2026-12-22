@@ -38,7 +38,6 @@ const (
 	ReasonExceeded     Reason = "exceeded"
 )
 
-// Finding is a rule or limit that took part in the verdict.
 type Finding struct {
 	Kind   FindingKind `json:"kind"`
 	Code   string      `json:"code"`

@@ -37,7 +37,7 @@ const (
 )
 
 var readSpec = sync.OnceValues(func() ([]byte, error) {
-	routes, err := ListRoutes(nil, RouteOptions{License: exportOnly{}, CompiledPolicies: 1, Logger: slog.New(slog.DiscardHandler)})
+	routes, err := ListRoutes(nil, exportOptions())
 	if err != nil {
 		return nil, err
 	}
@@ -50,6 +50,10 @@ func ExportSpec() ([]byte, error) {
 	return readSpec()
 }
 
+func exportOptions() RouteOptions {
+	return RouteOptions{License: exportOnly{}, CompiledPolicies: 1, Clock: clock.System(), Logger: slog.New(slog.DiscardHandler)}
+}
+
 type exportOnly struct{}
 
 func (exportOnly) RequireActive(context.Context) error {
@@ -60,12 +64,12 @@ type RouteOptions struct {
 	// License refuses the administrative creations while it is expired (ADR 04).
 	License          httpkit.LicenseGate
 	CompiledPolicies int
+	Clock            clock.Clock
 	Logger           *slog.Logger
 }
 
 // ListRoutes are the operations of every module.
 func ListRoutes(db *pgstore.DB, opts RouteOptions) ([]httpkit.Registrar, error) {
-	system := clock.System()
 	policies := policypg.NewStore(db)
 	compiled, err := policypg.NewCompiledPolicies(opts.CompiledPolicies)
 	if err != nil {
@@ -77,8 +81,8 @@ func ListRoutes(db *pgstore.DB, opts RouteOptions) ([]httpkit.Registrar, error) 
 	}
 	decisions := decisionpg.NewStore(db, compiled)
 	return []httpkit.Registrar{
-		policyhttp.NewRoutes(policycommand.New(policies, policies, policies, system), policyquery.New(policies), opts.License, opts.Logger),
-		decisionhttp.NewRoutes(decisioncommand.New(decisions, system, metrics), decisionquery.New(decisions), system, opts.Logger),
+		policyhttp.NewRoutes(policycommand.New(policies, policies, policies, opts.Clock), policyquery.New(policies), opts.License, opts.Logger),
+		decisionhttp.NewRoutes(decisioncommand.New(decisions, opts.Clock, metrics), decisionquery.New(decisions), opts.Clock, opts.Logger),
 	}, nil
 }
 

@@ -114,7 +114,7 @@ func (r *Routes) listDecisions(ctx context.Context, in *listDecisionsInput) (*ou
 	for _, decision := range found.Items {
 		items = append(items, toRecord(decision))
 	}
-	return &output[DecisionPage]{Body: DecisionPage{Items: items, Page: httpkit.ToPageInfo(found.Info())}}, nil
+	return &output[DecisionPage]{Body: DecisionPage{Data: items, Page: httpkit.ToPageInfo(found.Info())}}, nil
 }
 
 func (r *Routes) getDecision(ctx context.Context, in *getDecisionInput) (*output[DecisionDetail], error) {

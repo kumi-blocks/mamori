@@ -20,7 +20,6 @@ const maxOpenings = 3
 
 var errStillLapsed = errors.New("decision: the attempt lapsed again while it was decided")
 
-// Commands decide requests and settle what they reserved.
 type Commands struct {
 	store   domain.Store
 	clock   clock.Clock

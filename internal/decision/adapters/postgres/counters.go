@@ -18,7 +18,7 @@ const (
 	// the bound instead of adding to the total, which could overflow.
 	reserveCounters = `INSERT INTO limit_counters AS c
 (tenant_id, context, limit_key, subject, period_start, reserved, confirmed, bound)
-SELECT current_setting('kumi.tenant_id')::uuid, $1, r.limit_key, r.subject, r.period_start, r.value, 0, r.bound
+SELECT current_setting('kumi.tenant_id')::uuid, $1::text, r.limit_key, r.subject, r.period_start, r.value, 0, r.bound
 FROM unnest($2::text[], $3::text[], $4::date[], $5::bigint[], $6::bigint[])
 WITH ORDINALITY AS r (limit_key, subject, period_start, value, bound, ord)
 ORDER BY r.ord
@@ -42,7 +42,7 @@ RETURNING c.limit_key, c.subject, c.reserved + c.confirmed`
 
 	addConfirmed = `INSERT INTO limit_counters AS c
 (tenant_id, context, limit_key, subject, period_start, reserved, confirmed, bound)
-SELECT current_setting('kumi.tenant_id')::uuid, $1, r.limit_key, r.subject, r.period_start, 0, r.used, r.ceiling
+SELECT current_setting('kumi.tenant_id')::uuid, $1::text, r.limit_key, r.subject, r.period_start, 0, r.used, r.ceiling
 FROM unnest($2::text[], $3::text[], $4::date[], $5::bigint[], $6::bigint[])
 WITH ORDINALITY AS r (limit_key, subject, period_start, used, ceiling, ord)
 ORDER BY r.ord

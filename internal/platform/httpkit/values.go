@@ -6,7 +6,6 @@ import (
 	"github.com/kumi-blocks/libs/kumi-core/go/page"
 )
 
-// PageInfo is the page object of every list.
 type PageInfo struct {
 	HasMore    bool    `json:"has_more"`
 	NextCursor *string "json:\"next_cursor,omitempty\" doc:\"Present when `has_more` is true\""

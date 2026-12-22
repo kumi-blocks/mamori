@@ -1,1 +1,149 @@
-{}
+createPolicy:
+  request:
+    main:
+      value:
+        name: Pix out
+        rules:
+        - code: blocked_destination
+          expression: metadata.destination_risk == "high"
+          effect: deny
+        - code: large_at_night
+          asset: BRL
+          expression: amount > 100000 && time.getHours("America/Sao_Paulo") < 6
+          effect: review
+        limits:
+        - code: night
+          measure: amount
+          asset: BRL
+          period: day
+          timezone: America/Sao_Paulo
+          window:
+            from: '20:00'
+            to: '06:00'
+          per: account
+          ceiling: '100000'
+          on_exceed: deny
+  responses:
+    '201':
+      main:
+        value: &policy
+          id: 01993f1a-7b20-7c10-8a5e-1f6a2b3c4d01
+          name: Pix out
+          revision: 1
+          created_at: '2026-12-22T18:55:54.079Z'
+          updated_at: '2026-12-22T18:55:54.079Z'
+          rules:
+          - code: blocked_destination
+            expression: metadata.destination_risk == "high"
+            effect: deny
+          limits: []
+getPolicy:
+  responses:
+    '200':
+      main:
+        value: *policy
+publishPolicy:
+  request:
+    main:
+      value:
+        revision: 1
+  responses:
+    '200':
+      main:
+        value:
+          version: 1
+          published_by: 01993f1a-7b20-7c10-8a5e-1f6a2b3c4d99
+          published_at: '2026-12-22T19:02:10.120Z'
+          policy_id: 01993f1a-7b20-7c10-8a5e-1f6a2b3c4d01
+          rules:
+          - code: blocked_destination
+            expression: metadata.destination_risk == "high"
+            effect: deny
+          limits: []
+putContext:
+  request:
+    main:
+      value:
+        policy_id: 01993f1a-7b20-7c10-8a5e-1f6a2b3c4d01
+        mode: enforce
+        revision: 0
+  responses:
+    '200':
+      main:
+        value:
+          context: pix-out
+          policy_id: 01993f1a-7b20-7c10-8a5e-1f6a2b3c4d01
+          mode: enforce
+          revision: 1
+          updated_at: '2026-12-22T19:03:00.000Z'
+createDecision:
+  request:
+    main:
+      value:
+        context: pix-out
+        operation: transfer
+        asset: BRL
+        amount: '15000'
+        source:
+          account: acc-1
+        destination:
+          account: acc-2
+        metadata:
+          destination_risk: low
+  responses:
+    '201':
+      allow:
+        summary: Go on, then confirm or release
+        value:
+          id: 01993f1a-7b20-7c10-8a5e-1f6a2b3c4d02
+          attempt: 1
+          outcome: allow
+          verdict: allow
+          status: reserved
+          mode: enforce
+          policy:
+            id: 01993f1a-7b20-7c10-8a5e-1f6a2b3c4d01
+            version: 1
+          findings: []
+          expires_at: '2026-12-22T19:20:00.000Z'
+          late: false
+      deny:
+        summary: Do not go on
+        value:
+          id: 01993f1a-7b20-7c10-8a5e-1f6a2b3c4d03
+          attempt: 1
+          outcome: deny
+          verdict: deny
+          status: denied
+          mode: enforce
+          policy:
+            id: 01993f1a-7b20-7c10-8a5e-1f6a2b3c4d01
+            version: 1
+          findings:
+          - kind: limit
+            code: night
+            effect: deny
+            reason: exceeded
+          late: false
+confirmDecision:
+  request:
+    main:
+      value:
+        attempt: 1
+  responses:
+    '200':
+      main:
+        value:
+          id: 01993f1a-7b20-7c10-8a5e-1f6a2b3c4d02
+          attempt: 1
+          outcome: settled
+          verdict: allow
+          status: confirmed
+          mode: enforce
+          policy:
+            id: 01993f1a-7b20-7c10-8a5e-1f6a2b3c4d01
+            version: 1
+          findings: []
+          expires_at: '2026-12-22T19:20:00.000Z'
+          confirmed_amount: '15000'
+          late: false

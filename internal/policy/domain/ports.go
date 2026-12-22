@@ -46,7 +46,6 @@ type VersionSummary struct {
 	PublishedAt  time.Time
 }
 
-// Reader is the read side.
 type Reader interface {
 	ListPolicies(ctx context.Context, req page.Request) ([]PolicySummary, error)
 	FindPolicy(ctx context.Context, id ids.UUID) (Policy, error)

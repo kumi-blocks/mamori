@@ -71,7 +71,6 @@ type ReleaseInput struct {
 	Attempt  int64
 }
 
-// Release returns what the decision reserved.
 func (c *Commands) Release(ctx context.Context, in ReleaseInput) (domain.Decision, error) {
 	var decision domain.Decision
 	err := c.store.RunInTx(ctx, func(ctx context.Context) error {

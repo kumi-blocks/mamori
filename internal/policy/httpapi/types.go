@@ -11,7 +11,6 @@ import (
 	"github.com/kumi-blocks/mamori/internal/policy/domain"
 )
 
-// RuleBody is one rule. The expression is CEL.
 type RuleBody struct {
 	Code        string  `json:"code" doc:"Unique in the policy, among rules and limits. Answers name the rule by it." pattern:"^[a-z][a-z0-9_.-]{0,63}$"`
 	Description *string `json:"description,omitempty" maxLength:"500"`
@@ -25,7 +24,6 @@ type WindowBody struct {
 	To   string "json:\"to\" doc:\"First minute that no longer counts. Before `from`, the window crosses midnight.\" pattern:\"^([01][0-9]|2[0-3]):[0-5][0-9]$\" example:\"06:00\""
 }
 
-// LimitBody is one limit.
 type LimitBody struct {
 	Code        string      `json:"code" doc:"Unique in the policy, among rules and limits. A new code starts counting from zero." pattern:"^[a-z][a-z0-9_.-]{0,63}$"`
 	Description *string     `json:"description,omitempty" maxLength:"500"`
@@ -66,7 +64,6 @@ type bindContextRequest struct {
 	Revision int64    "json:\"revision\" doc:\"The `revision` of the context you read, or 0 for a new one\" minimum:\"0\""
 }
 
-// PolicySummary is a policy without its draft, as lists answer it.
 type PolicySummary struct {
 	ID               ids.UUID  `json:"id" format:"uuid"`
 	Name             string    `json:"name"`
@@ -105,18 +102,18 @@ type Context struct {
 }
 
 type PolicyPage struct {
-	Items []PolicySummary  `json:"items"`
-	Page  httpkit.PageInfo `json:"page"`
+	Data []PolicySummary  `json:"data"`
+	Page httpkit.PageInfo `json:"page"`
 }
 
 type PolicyVersionPage struct {
-	Items []PolicyVersionSummary `json:"items"`
-	Page  httpkit.PageInfo       `json:"page"`
+	Data []PolicyVersionSummary `json:"data"`
+	Page httpkit.PageInfo       `json:"page"`
 }
 
 type ContextPage struct {
-	Items []Context        `json:"items"`
-	Page  httpkit.PageInfo `json:"page"`
+	Data []Context        `json:"data"`
+	Page httpkit.PageInfo `json:"page"`
 }
 
 func readContent(rules []RuleBody, limits []LimitBody) (domain.Content, error) {

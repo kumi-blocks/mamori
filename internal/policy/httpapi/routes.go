@@ -93,7 +93,7 @@ func (r *Routes) listPolicies(ctx context.Context, in *listPoliciesInput) (*outp
 	if err != nil {
 		return nil, err
 	}
-	return &output[PolicyPage]{Body: PolicyPage{Items: toItems(found.Items, toPolicySummary), Page: httpkit.ToPageInfo(found.Info())}}, nil
+	return &output[PolicyPage]{Body: PolicyPage{Data: toItems(found.Items, toPolicySummary), Page: httpkit.ToPageInfo(found.Info())}}, nil
 }
 
 func (r *Routes) getPolicy(ctx context.Context, in *getPolicyInput) (*output[Policy], error) {
@@ -114,7 +114,7 @@ func (r *Routes) listPolicyVersions(ctx context.Context, in *listPolicyVersionsI
 		return nil, err
 	}
 	return &output[PolicyVersionPage]{Body: PolicyVersionPage{
-		Items: toItems(found.Items, toVersionSummary), Page: httpkit.ToPageInfo(found.Info()),
+		Data: toItems(found.Items, toVersionSummary), Page: httpkit.ToPageInfo(found.Info()),
 	}}, nil
 }
 
@@ -135,7 +135,7 @@ func (r *Routes) listContexts(ctx context.Context, in *listContextsInput) (*outp
 	if err != nil {
 		return nil, err
 	}
-	return &output[ContextPage]{Body: ContextPage{Items: toItems(found.Items, toContext), Page: httpkit.ToPageInfo(found.Info())}}, nil
+	return &output[ContextPage]{Body: ContextPage{Data: toItems(found.Items, toContext), Page: httpkit.ToPageInfo(found.Info())}}, nil
 }
 
 func readActor(ctx context.Context) string {

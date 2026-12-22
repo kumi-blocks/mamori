@@ -82,7 +82,6 @@ type Filter struct {
 	Verdict policyapi.Effect
 }
 
-// Reader is the read side.
 type Reader interface {
 	ListDecisions(ctx context.Context, filter Filter, req page.Request) ([]Decision, error)
 	// FindDecision answers a nil request when its retention is over.

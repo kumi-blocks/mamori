@@ -57,7 +57,7 @@ ON CONFLICT (tenant_id, decision_id) DO NOTHING`
 
 	insertReservations = `INSERT INTO decision_reservations
 (tenant_id, decision_id, attempt, limit_key, subject, period_start, measure, value, ceiling)
-SELECT current_setting('kumi.tenant_id')::uuid, $1, $2, r.*
+SELECT current_setting('kumi.tenant_id')::uuid, $1::uuid, $2::bigint, r.*
 FROM unnest($3::text[], $4::text[], $5::date[], $6::text[], $7::bigint[], $8::bigint[]) AS r`
 
 	selectReservations = `SELECT r.limit_key, r.subject, r.period_start, r.measure, r.value, r.ceiling

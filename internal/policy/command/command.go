@@ -11,7 +11,6 @@ import (
 	"github.com/kumi-blocks/mamori/internal/policy/domain"
 )
 
-// Commands are the writes of a policy and of the contexts that use one.
 type Commands struct {
 	uow     domain.UnitOfWork
 	repo    domain.Repository

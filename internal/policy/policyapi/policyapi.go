@@ -42,7 +42,6 @@ const (
 	MaxMetadataValueLength = domain.MaxMetadataValueLength
 )
 
-// InForce is the version a context decides with now.
 type InForce = domain.InForce
 
 // CheckContext refuses the names no caller of the API may use.
