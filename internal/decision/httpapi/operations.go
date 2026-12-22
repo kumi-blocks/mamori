@@ -29,7 +29,7 @@ var createDecisionOperation = httpkit.Operation{
 		"The hours and periods of the limits follow the clock of the server.",
 	Response: "The decision", IdempotencyKey: true,
 	Errors: []errs.Definition{
-		errs.Conflict, errs.IdempotencyKeyReused, errs.IdempotencyInProgress, errcodes.ContextNotBound, errcodes.ContextReserved, errcodes.AmountOverflow,
+		errs.Conflict, errs.IdempotencyKeyRequired, errs.IdempotencyKeyReused, errs.IdempotencyInProgress, errcodes.ContextNotBound, errcodes.ContextReserved, errcodes.AmountOverflow,
 	},
 }
 

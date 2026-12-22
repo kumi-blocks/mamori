@@ -1932,6 +1932,13 @@ paths:
                     status: 400
                     title: Validation failed
                     type: https://kumi.dev/errors/KUMI-0001
+                KUMI-0007:
+                  summary: Idempotency-Key header is required
+                  value:
+                    code: KUMI-0007
+                    status: 400
+                    title: Idempotency-Key header is required
+                    type: https://kumi.dev/errors/KUMI-0007
               schema:
                 allOf:
                   - $ref: "#/components/schemas/Problem"
@@ -1939,6 +1946,7 @@ paths:
                       code:
                         enum:
                           - KUMI-0001
+                          - KUMI-0007
                         type: string
                     type: object
           description: Bad Request
@@ -2175,6 +2183,7 @@ paths:
         - KUMI-0003
         - KUMI-0004
         - KUMI-0006
+        - KUMI-0007
         - KUMI-0008
         - KUMI-0009
         - KUMI-0012
