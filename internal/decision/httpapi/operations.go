@@ -43,7 +43,7 @@ type createDecisionOutput struct {
 	Body               DecisionAnswer
 }
 
-type decisionPath struct {
+type DecisionPath struct {
 	DecisionID ids.UUID `path:"decision_id" required:"true" format:"uuid"`
 }
 
@@ -61,7 +61,7 @@ var confirmDecisionOperation = httpkit.Operation{
 }
 
 type confirmDecisionInput struct {
-	decisionPath
+	DecisionPath
 	Body confirmDecisionRequest
 }
 
@@ -76,7 +76,7 @@ var releaseDecisionOperation = httpkit.Operation{
 }
 
 type releaseDecisionInput struct {
-	decisionPath
+	DecisionPath
 	Body releaseDecisionRequest
 }
 
@@ -88,7 +88,7 @@ var getDecisionOutcomeOperation = httpkit.Operation{
 }
 
 type getDecisionOutcomeInput struct {
-	decisionPath
+	DecisionPath
 }
 
 var createEvaluationOperation = httpkit.Operation{
@@ -126,7 +126,7 @@ var getDecisionOperation = httpkit.Operation{
 }
 
 type getDecisionInput struct {
-	decisionPath
+	DecisionPath
 }
 
 type output[T any] struct {

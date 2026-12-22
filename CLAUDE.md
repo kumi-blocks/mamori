@@ -23,6 +23,7 @@ must name something an agent would get wrong without it.
 - A transaction locks the decision before the counters, and writes counters in the order of `domain.SortReservations`. Another order deadlocks.
 - Counter sums are checked by subtracting from the ceiling, in Go and in SQL. An addition can overflow `bigint`.
 - Commit subjects start with `mamori: `.
+- huma skips an embedded input struct that is not exported, so its parameters are never read and the route answers 404. Export it, as `DecisionPath` and `PolicyPath`. `make api-lint` catches a missing path parameter.
 
 # Migrations
 

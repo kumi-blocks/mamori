@@ -100,7 +100,7 @@ func checkExpression(rule Rule) string {
 	}
 	reads := fieldReader{}
 	reads.walk(checked.NativeRep().Expr())
-	if err := errors.Join(reads.problems...); err != nil {
+	if err = errors.Join(reads.problems...); err != nil {
 		return err.Error()
 	}
 	if reads.amount && rule.Asset == "" {

@@ -172,7 +172,7 @@ func (l compiledLimit) measure(in Input, out *Assessment) {
 	}
 	var day time.Time
 	if l.clock != nil {
-		counted := false
+		var counted bool
 		if day, counted = l.clock.readDay(in.At); !counted {
 			return
 		}

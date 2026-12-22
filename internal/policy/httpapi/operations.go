@@ -47,12 +47,12 @@ var getPolicyOperation = httpkit.Operation{
 	Response: "The policy", Errors: []errs.Definition{errs.NotFound},
 }
 
-type policyPath struct {
+type PolicyPath struct {
 	PolicyID ids.UUID `path:"policy_id" required:"true" format:"uuid"`
 }
 
 type getPolicyInput struct {
-	policyPath
+	PolicyPath
 }
 
 var updatePolicyDraftOperation = httpkit.Operation{
@@ -67,7 +67,7 @@ var updatePolicyDraftOperation = httpkit.Operation{
 }
 
 type updatePolicyDraftInput struct {
-	policyPath
+	PolicyPath
 	Body updateDraftRequest
 }
 
@@ -84,7 +84,7 @@ var publishPolicyOperation = httpkit.Operation{
 }
 
 type publishPolicyInput struct {
-	policyPath
+	PolicyPath
 	Body publishPolicyRequest
 }
 
@@ -99,7 +99,7 @@ var revertPolicyOperation = httpkit.Operation{
 }
 
 type revertPolicyInput struct {
-	policyPath
+	PolicyPath
 	Body revertPolicyRequest
 }
 
@@ -111,7 +111,7 @@ var listPolicyVersionsOperation = httpkit.Operation{
 }
 
 type listPolicyVersionsInput struct {
-	policyPath
+	PolicyPath
 	httpkit.PageQuery
 }
 
@@ -123,7 +123,7 @@ var getPolicyVersionOperation = httpkit.Operation{
 }
 
 type getPolicyVersionInput struct {
-	policyPath
+	PolicyPath
 	Version int64 `path:"version" required:"true" minimum:"1"`
 }
 

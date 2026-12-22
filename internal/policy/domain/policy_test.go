@@ -25,18 +25,26 @@ func TestDraftRevisionGuardsEditAndPublish(t *testing.T) {
 	if _, _, err = policy.Publish(1, "ana", now); !errs.HasCode(err, errcodes.RevisionMismatch) {
 		t.Fatalf("publishing what nobody reads anymore = %v, want a mismatch", err)
 	}
-	first, changed, err := policy.Publish(2, "ana", now)
+}
+
+func TestPublishConvergesAndRevertMakesANewVersion(t *testing.T) {
+	now := time.Date(2026, 3, 10, 12, 0, 0, 0, time.UTC)
+	policy, err := NewPolicy(ids.NewV7(), "pix", Content{}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, changed, err := policy.Publish(1, "ana", now)
 	if err != nil || !changed || first.Number != 1 {
 		t.Fatalf("publish = %+v, %v, %v", first, changed, err)
 	}
-	if _, changed, err = policy.Publish(2, "ana", now); err != nil || changed || policy.Version != 1 {
+	if _, changed, err = policy.Publish(1, "ana", now); err != nil || changed || policy.Version != 1 {
 		t.Fatalf("publishing twice made version %d, %v, %v", policy.Version, changed, err)
 	}
 	reverted, err := policy.Revert(first, 1, "bia", now)
 	if err != nil || reverted.Number != 2 || reverted.RevertedFrom != 1 {
 		t.Fatalf("revert = %+v, %v", reverted, err)
 	}
-	if _, changed, err = policy.Publish(2, "ana", now); err != nil || !changed || policy.Version != 3 {
+	if _, changed, err = policy.Publish(1, "ana", now); err != nil || !changed || policy.Version != 3 {
 		t.Fatalf("publishing the draft after a revert made version %d, %v, %v", policy.Version, changed, err)
 	}
 }

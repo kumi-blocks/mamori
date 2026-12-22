@@ -2190,6 +2190,13 @@ paths:
     get:
       description: The decision and, while it is kept, what was asked.
       operationId: getDecision
+      parameters:
+        - in: path
+          name: decision_id
+          required: true
+          schema:
+            format: uuid
+            type: string
       responses:
         "200":
           content:
@@ -2419,6 +2426,13 @@ paths:
         moved. Confirming twice gives the same answer; a second confirm with another `amount` is `409` `MAMORI-0009`.
         Another `attempt` than the current one is `409` `MAMORI-0008`.
       operationId: confirmDecision
+      parameters:
+        - in: path
+          name: decision_id
+          required: true
+          schema:
+            format: uuid
+            type: string
       requestBody:
         content:
           application/json:
@@ -2734,6 +2748,13 @@ paths:
     get:
       description: Only for the app that asked. Another app gets `404`.
       operationId: getDecisionOutcome
+      parameters:
+        - in: path
+          name: decision_id
+          required: true
+          schema:
+            format: uuid
+            type: string
       responses:
         "200":
           content:
@@ -2963,6 +2984,13 @@ paths:
         Returns the reservation to the limits. Releasing twice gives the same answer, and releasing an expired decision
         answers it as it is. A decision that is confirmed, denied or in review is `409` `MAMORI-0009`.
       operationId: releaseDecision
+      parameters:
+        - in: path
+          name: decision_id
+          required: true
+          schema:
+            format: uuid
+            type: string
       requestBody:
         content:
           application/json:
@@ -4045,6 +4073,13 @@ paths:
     get:
       description: The policy with its draft. getPolicyVersion answers what is in force.
       operationId: getPolicy
+      parameters:
+        - in: path
+          name: policy_id
+          required: true
+          schema:
+            format: uuid
+            type: string
       responses:
         "200":
           content:
@@ -4283,6 +4318,13 @@ paths:
         read: when somebody changed the draft since then, the answer is `409` `MAMORI-0003` and nothing is overwritten.
         The version in force does not change until publishPolicy.
       operationId: updatePolicyDraft
+      parameters:
+        - in: path
+          name: policy_id
+          required: true
+          schema:
+            format: uuid
+            type: string
       requestBody:
         content:
           application/json:
@@ -4574,6 +4616,13 @@ paths:
         A limit that keeps its code, measure, asset, period, timezone, window and `per` keeps what it already counted:
         only the ceiling and `on_exceed` change under it. Changing any of the others starts its count from zero.
       operationId: publishPolicy
+      parameters:
+        - in: path
+          name: policy_id
+          required: true
+          schema:
+            format: uuid
+            type: string
       requestBody:
         content:
           application/json:
@@ -4878,6 +4927,13 @@ paths:
         Publishes the content of an earlier version as the next version, with `reverted_from`. The draft stays as it is.
         `published_version` is the version in force you read: when it is another one, the answer is `409` `MAMORI-0003`.
       operationId: revertPolicy
+      parameters:
+        - in: path
+          name: policy_id
+          required: true
+          schema:
+            format: uuid
+            type: string
       requestBody:
         content:
           application/json:
@@ -5165,6 +5221,12 @@ paths:
       description: From the newest to the oldest, without rules and limits.
       operationId: listPolicyVersions
       parameters:
+        - in: path
+          name: policy_id
+          required: true
+          schema:
+            format: uuid
+            type: string
         - explode: false
           in: query
           name: limit
@@ -5413,6 +5475,12 @@ paths:
       description: The rules and limits of a published version.
       operationId: getPolicyVersion
       parameters:
+        - in: path
+          name: policy_id
+          required: true
+          schema:
+            format: uuid
+            type: string
         - in: path
           name: version
           required: true
