@@ -66,6 +66,12 @@ WHERE d.id = $1`
 
 	whereNextLapsed = `WHERE status IN ('reserved', 'in_review') AND expires_at <= $1 AND id <> ALL($2::uuid[])
 ORDER BY expires_at LIMIT 1 FOR UPDATE SKIP LOCKED`
+
+	selectOldestLapsed = `SELECT min(expires_at) FROM decisions WHERE status IN ('reserved', 'in_review') AND expires_at <= $1`
+
+	deleteRequests = `DELETE FROM decision_requests WHERE decision_id IN (
+    SELECT decision_id FROM decision_requests WHERE created_at < $1 ORDER BY created_at LIMIT $2 FOR UPDATE SKIP LOCKED
+)`
 )
 
 // Open reads everything a request starts from in one round trip. The lock is a statement of its own before the read, so
@@ -164,6 +170,32 @@ func (s *Store) LockNextLapsed(ctx context.Context, now time.Time, skip []ids.UU
 		return domain.Decision{}, nil, false, nil
 	}
 	return decision, reservations, err == nil, err
+}
+
+func (s *Store) ReadOldestLapsed(ctx context.Context, now time.Time) (*time.Time, error) {
+	var oldest *time.Time
+	err := s.Read(ctx, "read_oldest_lapsed", func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx, selectOldestLapsed, now).Scan(&oldest)
+	})
+	return oldest, err
+}
+
+func (s *Store) DeleteRequests(ctx context.Context, before time.Time, limit int) (int64, error) {
+	return s.deleteRows(ctx, "delete_requests", deleteRequests, before, limit)
+}
+
+func (s *Store) DeleteCounters(ctx context.Context, before time.Time, limit int) (int64, error) {
+	return s.deleteRows(ctx, "delete_counters", deleteCounters, before, limit)
+}
+
+func (s *Store) deleteRows(ctx context.Context, operation, sql string, before time.Time, limit int) (int64, error) {
+	var deleted int64
+	err := s.Write(ctx, operation, func(ctx context.Context, tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, sql, before, limit)
+		deleted = tag.RowsAffected()
+		return err
+	})
+	return deleted, err
 }
 
 func queueReservations(batch *pgx.Batch, decisionID ids.UUID, out *[]domain.Reservation) {

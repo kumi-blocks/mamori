@@ -7,6 +7,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/kumi-blocks/libs/kumi-auth/go/auth"
 	"github.com/kumi-blocks/libs/kumi-auth/go/guard"
+	"github.com/kumi-blocks/libs/kumi-core/go/clock"
 	"github.com/kumi-blocks/libs/kumi-license/go/license"
 	"github.com/kumi-blocks/libs/kumi-runtime/go/app"
 	"github.com/kumi-blocks/libs/kumi-runtime/go/config"
@@ -198,6 +199,18 @@ func addAPI(a *app.App, cfg Config, tenants *tenantregistry.Registry, db *postgr
 }
 
 func addWorkers(a *app.App, cfg Config, tenants *tenantregistry.Registry, db *postgres.DB, workers Workers) (func(), error) {
+	if workers.Expiry || workers.Cleanup {
+		runner, err := newUpkeepRunner(db, cfg, clock.System(), a.Logger())
+		if err != nil {
+			return nil, err
+		}
+		if workers.Expiry {
+			a.AddWorker(newExpiryWorker(runner, tenants, cfg, a.Logger()))
+		}
+		if workers.Cleanup {
+			a.AddWorker(newCleanupWorker(runner, tenants, cfg, a.Logger()))
+		}
+	}
 	if !workers.Relay {
 		return func() {}, nil
 	}

@@ -48,14 +48,14 @@ func TestEveryStatusAnswersEverySettlement(t *testing.T) {
 	}
 	soon, afterDeadline := start.Add(time.Minute), start.Add(ReviewWindow)
 	tests := []struct {
-		from       Status
-		at         time.Time
-		answer     Answer
-		again      bool
-		confirm    result
-		release    result
-		expire     result
-		confirmAge bool
+		from    Status
+		at      time.Time
+		answer  Answer
+		again   bool
+		confirm result
+		release result
+		expire  result
+		late    bool
 	}{
 		{
 			from: StatusReserved, at: soon, answer: AnswerAllow,
@@ -64,7 +64,7 @@ func TestEveryStatusAnswersEverySettlement(t *testing.T) {
 			expire:  result{status: StatusReserved},
 		},
 		{
-			from: StatusReserved, at: afterDeadline, answer: AnswerNone, confirmAge: true,
+			from: StatusReserved, at: afterDeadline, answer: AnswerNone, late: true,
 			confirm: result{status: StatusConfirmed, settlement: SettleReserved},
 			release: result{status: StatusExpired, settlement: SettleReserved},
 			expire:  result{status: StatusExpired, settlement: SettleReserved},
@@ -100,7 +100,7 @@ func TestEveryStatusAnswersEverySettlement(t *testing.T) {
 			expire:  result{status: StatusReleased},
 		},
 		{
-			from: StatusExpired, at: afterDeadline, answer: AnswerNone, again: true, confirmAge: true,
+			from: StatusExpired, at: afterDeadline, answer: AnswerNone, again: true, late: true,
 			confirm: result{status: StatusConfirmed, settlement: SettleAfterExpiry},
 			release: result{status: StatusExpired},
 			expire:  result{status: StatusExpired},
@@ -126,7 +126,7 @@ func TestEveryStatusAnswersEverySettlement(t *testing.T) {
 			confirmed := d
 			got, err := confirmed.Confirm(1, nil, tt.at)
 			check("confirm", confirmed, got, err, tt.confirm)
-			if confirmed.Late != tt.confirmAge {
+			if confirmed.Late != tt.late {
 				t.Errorf("late = %v", confirmed.Late)
 			}
 			released := d
@@ -140,14 +140,14 @@ func TestEveryStatusAnswersEverySettlement(t *testing.T) {
 
 func TestConfirmIsForOneAttemptAndOneAmount(t *testing.T) {
 	d := decide(policyapi.ModeEnforce, policyapi.EffectAllow)
-	real, other := int64(80), int64(90)
-	if _, err := d.Confirm(2, &real, start); !errs.HasCode(err, errcodes.AttemptMismatch) {
+	used, other := int64(80), int64(90)
+	if _, err := d.Confirm(2, &used, start); !errs.HasCode(err, errcodes.AttemptMismatch) {
 		t.Fatalf("another attempt = %v", err)
 	}
-	if _, err := d.Confirm(1, &real, start); err != nil || *d.ConfirmedAmount != real {
+	if _, err := d.Confirm(1, &used, start); err != nil || *d.ConfirmedAmount != used {
 		t.Fatalf("confirm = %v", err)
 	}
-	if settlement, err := d.Confirm(1, &real, start); err != nil || settlement != SettleNothing {
+	if settlement, err := d.Confirm(1, &used, start); err != nil || settlement != SettleNothing {
 		t.Fatalf("the same confirm again = %v, %v", settlement, err)
 	}
 	if _, err := d.Confirm(1, &other, start); !errs.HasCode(err, errcodes.DecisionNotOpen) {

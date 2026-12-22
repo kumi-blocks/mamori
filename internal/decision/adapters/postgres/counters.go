@@ -54,6 +54,13 @@ RETURNING c.limit_key, c.subject, c.reserved + c.confirmed`
 	selectTotals = `SELECT c.limit_key, c.subject, c.reserved + c.confirmed
 FROM unnest($2::text[], $3::text[], $4::date[]) AS r (limit_key, subject, period_start)
 JOIN limit_counters c ON c.context = $1 AND c.limit_key = r.limit_key AND c.subject = r.subject AND c.period_start = r.period_start`
+
+	deleteCounters = `DELETE FROM limit_counters c
+USING (
+    SELECT context, limit_key, subject, period_start FROM limit_counters
+    WHERE period_start < $1::date AND reserved = 0 LIMIT $2 FOR UPDATE SKIP LOCKED
+) dead
+WHERE c.context = dead.context AND c.limit_key = dead.limit_key AND c.subject = dead.subject AND c.period_start = dead.period_start`
 )
 
 type columns struct {
