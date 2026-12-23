@@ -223,7 +223,7 @@ func TestCleanupForgetsTheRequestAndKeepsTheDecision(t *testing.T) {
 
 func TestTenantsDoNotSeeEachOther(t *testing.T) {
 	owner, other := newTenantInstance(t), newTenantInstance(t)
-	policyID := owner.bind(accountLimit, "enforce")
+	policyID := owner.bind(reviewedLimits, "enforce")
 	id := owner.require(owner.decide("k", transaction("a", "10")), http.StatusCreated).id()
 	for _, path := range []string{"/decisions/" + id, "/policies/" + policyID} {
 		other.requireCode(other.asPerson(http.MethodGet, path, ""), http.StatusNotFound, "KUMI-0005")
@@ -234,6 +234,7 @@ func TestTenantsDoNotSeeEachOther(t *testing.T) {
 		}
 	}
 	other.requireCode(other.settle(id, "confirm", `{"attempt":1}`), http.StatusNotFound, "KUMI-0005")
+	owner.require(owner.review(owner.require(owner.decide("reviewed", transaction("b", "600")), http.StatusCreated).id(), "refuse"), http.StatusOK)
 
 	admin := connect(t, adminURL, ids.Nil)
 	rows, err := admin.Query(context.Background(), `SELECT c.relname, c.relrowsecurity AND c.relforcerowsecurity
@@ -257,8 +258,8 @@ WHERE c.relkind IN ('r', 'p') AND c.relnamespace = (current_schema())::regnamesp
 		}
 		seen[table] = true
 	}
-	if len(seen) != 8 {
-		t.Fatalf("tables with a tenant = %v, want 8", seen)
+	if len(seen) != 9 {
+		t.Fatalf("tables with a tenant = %v, want 9", seen)
 	}
 	for _, tenantID := range []ids.UUID{other.tenant.ID, ids.Nil} {
 		conn := connect(t, appURL, tenantID)
