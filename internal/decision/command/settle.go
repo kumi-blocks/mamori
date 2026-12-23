@@ -37,13 +37,12 @@ func (c *Commands) Confirm(ctx context.Context, in ConfirmInput) (domain.Decisio
 		if !changed {
 			return nil
 		}
-		held := settlement == domain.SettleReserved
-		totals, err := c.store.Confirm(ctx, locked.Context, reservations, *locked.ConfirmedAmount, held)
+		totals, err := c.store.SaveConfirmed(ctx, locked, reservations, settlement == domain.SettleReserved)
 		if err != nil {
 			return err
 		}
 		overruns = measureOverruns(reservations, totals)
-		return c.store.SaveSettled(ctx, locked)
+		return nil
 	})
 	if err != nil {
 		return domain.Decision{}, err
@@ -100,8 +99,5 @@ func (c *Commands) giveBack(ctx context.Context, decision domain.Decision, reser
 	if settlement == domain.SettleNothing {
 		return nil
 	}
-	if err := c.store.ReturnReserved(ctx, decision.Context, reservations); err != nil {
-		return err
-	}
-	return c.store.SaveSettled(ctx, decision)
+	return c.store.SaveReturned(ctx, decision, reservations)
 }

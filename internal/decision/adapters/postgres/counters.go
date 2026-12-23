@@ -104,19 +104,15 @@ func collectTotals(rows pgx.Rows) (map[slot]int64, error) {
 	return totals, err
 }
 
-func queryTotals(ctx context.Context, tx pgx.Tx, sql string, args ...any) (map[slot]int64, error) {
-	rows, err := tx.Query(ctx, sql, args...)
-	if err != nil {
-		return nil, err
-	}
-	return collectTotals(rows)
-}
-
 func (s *Store) ReadTotals(ctx context.Context, contextName string, reservations []domain.Reservation) ([]int64, error) {
 	out := make([]int64, len(reservations))
 	err := s.Read(ctx, "read_totals", func(ctx context.Context, tx pgx.Tx) error {
 		c := toColumns(reservations)
-		totals, err := queryTotals(ctx, tx, selectTotals, contextName, c.keys, c.subjects, c.periods)
+		rows, err := tx.Query(ctx, selectTotals, contextName, c.keys, c.subjects, c.periods)
+		if err != nil {
+			return err
+		}
+		totals, err := collectTotals(rows)
 		if err != nil {
 			return err
 		}
@@ -128,13 +124,13 @@ func (s *Store) ReadTotals(ctx context.Context, contextName string, reservations
 	return out, err
 }
 
-func (s *Store) Reserve(ctx context.Context, contextName string, reservations []domain.Reservation, bound domain.Bound) ([]domain.Reserved, error) {
-	out := make([]domain.Reserved, len(reservations))
-	sent := make([]domain.Reservation, 0, len(reservations))
-	bounds := make([]int64, 0, len(reservations))
-	for _, r := range reservations {
+// queueReserve puts the reservations in batch and answers each one in out.
+func queueReserve(batch *pgx.Batch, contextName string, hold domain.Hold, out []domain.Reserved) {
+	sent := make([]domain.Reservation, 0, len(hold.Reservations))
+	bounds := make([]int64, 0, len(hold.Reservations))
+	for _, r := range hold.Reservations {
 		limit := int64(math.MaxInt64)
-		if bound == domain.BoundCeiling {
+		if hold.Bound == domain.BoundCeiling {
 			limit = r.Ceiling
 		}
 		// A new counter goes in without the condition of the update, so one that is alone over the bound is never sent.
@@ -144,76 +140,62 @@ func (s *Store) Reserve(ctx context.Context, contextName string, reservations []
 		}
 	}
 	if len(sent) == 0 {
-		return out, nil
+		return
 	}
-	err := s.Write(ctx, "reserve", func(ctx context.Context, tx pgx.Tx) error {
-		c := toColumns(sent)
-		totals, err := queryTotals(ctx, tx, reserveCounters, contextName, c.keys, c.subjects, c.periods, c.values, bounds)
+	c := toColumns(sent)
+	batch.Queue(reserveCounters, contextName, c.keys, c.subjects, c.periods, c.values, bounds).Query(func(rows pgx.Rows) error {
+		totals, err := collectTotals(rows)
 		if err != nil {
 			return err
 		}
-		for i, r := range reservations {
+		for i, r := range hold.Reservations {
 			total, accepted := totals[slot{key: r.Key, subject: r.Subject}]
 			out[i] = domain.Reserved{Total: total, Accepted: accepted}
 		}
 		return nil
 	})
-	return out, err
 }
 
-func (s *Store) ReturnReserved(ctx context.Context, contextName string, reservations []domain.Reservation) error {
-	_, err := s.move(ctx, "return_reserved", contextName, reservations, make([]int64, len(reservations)))
-	return err
+// queueMove takes the reservations out of the reserved part and puts used in the confirmed one.
+func queueMove(batch *pgx.Batch, contextName string, reservations []domain.Reservation, used []int64, out *[]int64) {
+	if len(reservations) == 0 {
+		return
+	}
+	c := toColumns(reservations)
+	batch.Queue(lockCounters, contextName, c.keys, c.subjects, c.periods)
+	batch.Queue(moveReserved, contextName, c.keys, c.subjects, c.periods, c.values, used, int64(math.MaxInt64)).Query(readTotalsInto(reservations, out))
 }
 
-func (s *Store) Confirm(ctx context.Context, contextName string, reservations []domain.Reservation, amount int64, held bool) ([]int64, error) {
+func queueReturn(batch *pgx.Batch, contextName string, reservations []domain.Reservation) {
+	var totals []int64
+	queueMove(batch, contextName, reservations, make([]int64, len(reservations)), &totals)
+}
+
+func queueConfirm(batch *pgx.Batch, contextName string, reservations []domain.Reservation, amount int64, held bool, out *[]int64) {
 	used := make([]int64, len(reservations))
 	for i, r := range reservations {
 		used[i] = r.ReadConfirmedValue(amount)
 	}
 	if held {
-		return s.move(ctx, "confirm_reserved", contextName, reservations, used)
+		queueMove(batch, contextName, reservations, used, out)
+		return
 	}
 	if len(reservations) == 0 {
-		return nil, nil
+		return
 	}
-	var out []int64
-	err := s.Write(ctx, "confirm_expired", func(ctx context.Context, tx pgx.Tx) error {
-		c := toColumns(reservations)
-		totals, err := queryTotals(ctx, tx, addConfirmed, contextName, c.keys, c.subjects, c.periods, used, c.ceilings, int64(math.MaxInt64))
-		if err != nil {
-			return err
-		}
-		out, err = readEvery(reservations, totals)
-		return err
-	})
-	return out, err
+	c := toColumns(reservations)
+	batch.Queue(addConfirmed, contextName, c.keys, c.subjects, c.periods, used, c.ceilings, int64(math.MaxInt64)).Query(readTotalsInto(reservations, out))
 }
 
-// move takes the reservations out of the reserved part and puts used in the confirmed one.
-func (s *Store) move(ctx context.Context, operation, contextName string, reservations []domain.Reservation, used []int64) ([]int64, error) {
-	if len(reservations) == 0 {
-		return nil, nil
-	}
-	var out []int64
-	err := s.Write(ctx, operation, func(ctx context.Context, tx pgx.Tx) error {
-		c := toColumns(reservations)
-		var totals map[slot]int64
-		batch := &pgx.Batch{}
-		batch.Queue(lockCounters, contextName, c.keys, c.subjects, c.periods)
-		batch.Queue(moveReserved, contextName, c.keys, c.subjects, c.periods, c.values, used, int64(math.MaxInt64)).Query(func(rows pgx.Rows) error {
-			var err error
-			totals, err = collectTotals(rows)
-			return err
-		})
-		err := tx.SendBatch(ctx, batch).Close()
+func readTotalsInto(reservations []domain.Reservation, out *[]int64) func(pgx.Rows) error {
+	return func(rows pgx.Rows) error {
+		totals, err := collectTotals(rows)
 		if err != nil {
 			return err
 		}
-		out, err = readEvery(reservations, totals)
+		*out, err = readEvery(reservations, totals)
 		return err
-	})
-	return out, err
+	}
 }
 
 // readEvery refuses a change that left a counter out: its new total did not fit.

@@ -60,6 +60,8 @@ ON CONFLICT (tenant_id, decision_id) DO NOTHING`
 SELECT current_setting('kumi.tenant_id')::uuid, $1::uuid, $2::bigint, r.*
 FROM unnest($3::text[], $4::text[], $5::date[], $6::text[], $7::bigint[], $8::bigint[]) AS r`
 
+	deleteReservations = `DELETE FROM decision_reservations WHERE decision_id = $1 AND attempt = $2`
+
 	selectReservations = `SELECT r.limit_key, r.subject, r.period_start, r.measure, r.value, r.ceiling
 FROM decisions d JOIN decision_reservations r ON r.tenant_id = d.tenant_id AND r.decision_id = d.id AND r.attempt = d.attempt
 WHERE d.id = $1`
@@ -219,50 +221,93 @@ func queueReservations(batch *pgx.Batch, decisionID ids.UUID, out *[]domain.Rese
 	})
 }
 
-func (s *Store) CreateDecision(ctx context.Context, d domain.Decision, request domain.Request, reservations []domain.Reservation) error {
-	findings, err := json.Marshal(d.Findings)
+func (s *Store) CreateDecision(ctx context.Context, d domain.Decision, request domain.Request, hold domain.Hold) ([]domain.Reserved, error) {
+	findings, err := encodeFindings(d)
 	if err != nil {
-		return fmt.Errorf("decision: encode findings: %w", err)
+		return nil, err
 	}
-	return s.save(ctx, "create_decision", d, request, reservations, func(batch *pgx.Batch) {
+	return s.save(ctx, "create_decision", d, request, hold, func(batch *pgx.Batch) {
 		batch.Queue(insertDecision, d.ID, d.ClientID, d.IdempotencyKey, d.RequestHash, d.Context, d.Operation, d.Asset, d.Amount,
 			d.PolicyID, d.PolicyVersion, d.Mode, d.Status, d.Attempt, d.Outcome, d.Verdict, findings, d.Late, d.ConfirmedAmount,
 			d.CreatedAt, d.DecidedAt, d.ExpiresAt, d.SettledAt)
 	})
 }
 
-func (s *Store) SaveAttempt(ctx context.Context, d domain.Decision, request domain.Request, reservations []domain.Reservation) error {
+func (s *Store) SaveAttempt(ctx context.Context, d domain.Decision, request domain.Request, hold domain.Hold) ([]domain.Reserved, error) {
+	findings, err := encodeFindings(d)
+	if err != nil {
+		return nil, err
+	}
+	return s.save(ctx, "save_attempt", d, request, hold, func(batch *pgx.Batch) { queueAttempt(batch, d, findings) })
+}
+
+func (s *Store) ReviseAttempt(ctx context.Context, d domain.Decision, accepted []domain.Reservation) error {
+	findings, err := encodeFindings(d)
+	if err != nil {
+		return err
+	}
+	batch := &pgx.Batch{}
+	queueAttempt(batch, d, findings)
+	if d.Outcome != policyapi.EffectAllow {
+		batch.Queue(deleteReservations, d.ID, d.Attempt)
+		queueReturn(batch, d.Context, accepted)
+	}
+	return s.send(ctx, "revise_attempt", batch)
+}
+
+func encodeFindings(d domain.Decision) ([]byte, error) {
 	findings, err := json.Marshal(d.Findings)
 	if err != nil {
-		return fmt.Errorf("decision: encode findings: %w", err)
+		return nil, fmt.Errorf("decision: encode findings: %w", err)
 	}
-	return s.save(ctx, "save_attempt", d, request, reservations, func(batch *pgx.Batch) {
-		batch.Queue(updateAttempt, d.ID, d.PolicyID, d.PolicyVersion, d.Mode, d.Status, d.Attempt, d.Outcome, d.Verdict, findings,
-			d.DecidedAt, d.ExpiresAt, d.SettledAt)
-	})
+	return findings, nil
 }
 
-func (s *Store) save(ctx context.Context, operation string, d domain.Decision, request domain.Request, reservations []domain.Reservation, queueDecision func(*pgx.Batch)) error {
+func queueAttempt(batch *pgx.Batch, d domain.Decision, findings []byte) {
+	batch.Queue(updateAttempt, d.ID, d.PolicyID, d.PolicyVersion, d.Mode, d.Status, d.Attempt, d.Outcome, d.Verdict, findings,
+		d.DecidedAt, d.ExpiresAt, d.SettledAt)
+}
+
+func (s *Store) save(ctx context.Context, operation string, d domain.Decision, request domain.Request, hold domain.Hold, queueDecision func(*pgx.Batch)) ([]domain.Reserved, error) {
 	encoded, err := json.Marshal(request)
 	if err != nil {
-		return fmt.Errorf("decision: encode request: %w", err)
+		return nil, fmt.Errorf("decision: encode request: %w", err)
 	}
-	return s.Write(ctx, operation, func(ctx context.Context, tx pgx.Tx) error {
-		batch := &pgx.Batch{}
-		queueDecision(batch)
-		batch.Queue(insertRequest, d.ID, encoded, d.DecidedAt)
-		if len(reservations) > 0 {
-			c := toColumns(reservations)
-			batch.Queue(insertReservations, d.ID, d.Attempt, c.keys, c.subjects, c.periods, c.measures, c.values, c.ceilings)
-		}
-		return tx.SendBatch(ctx, batch).Close()
-	})
+	out := make([]domain.Reserved, len(hold.Reservations))
+	batch := &pgx.Batch{}
+	queueDecision(batch)
+	batch.Queue(insertRequest, d.ID, encoded, d.DecidedAt)
+	if len(hold.Reservations) > 0 {
+		c := toColumns(hold.Reservations)
+		batch.Queue(insertReservations, d.ID, d.Attempt, c.keys, c.subjects, c.periods, c.measures, c.values, c.ceilings)
+		queueReserve(batch, d.Context, hold, out)
+	}
+	return out, s.send(ctx, operation, batch)
 }
 
-func (s *Store) SaveSettled(ctx context.Context, d domain.Decision) error {
-	return s.Write(ctx, "save_settled", func(ctx context.Context, tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, updateSettled, d.ID, d.Status, d.Late, d.ConfirmedAmount, d.SettledAt)
-		return err
+func (s *Store) SaveReturned(ctx context.Context, d domain.Decision, reservations []domain.Reservation) error {
+	batch := &pgx.Batch{}
+	queueSettled(batch, d)
+	queueReturn(batch, d.Context, reservations)
+	return s.send(ctx, "save_returned", batch)
+}
+
+func (s *Store) SaveConfirmed(ctx context.Context, d domain.Decision, reservations []domain.Reservation, held bool) ([]int64, error) {
+	var totals []int64
+	batch := &pgx.Batch{}
+	queueSettled(batch, d)
+	queueConfirm(batch, d.Context, reservations, *d.ConfirmedAmount, held, &totals)
+	err := s.send(ctx, "save_confirmed", batch)
+	return totals, err
+}
+
+func queueSettled(batch *pgx.Batch, d domain.Decision) {
+	batch.Queue(updateSettled, d.ID, d.Status, d.Late, d.ConfirmedAmount, d.SettledAt)
+}
+
+func (s *Store) send(ctx context.Context, operation string, batch *pgx.Batch) error {
+	return s.Write(ctx, operation, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.SendBatch(ctx, batch).Close()
 	})
 }
 

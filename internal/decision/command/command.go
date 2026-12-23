@@ -116,21 +116,36 @@ func (c *Commands) expireOwn(ctx context.Context, decision domain.Decision, now 
 	return c.expire(ctx, locked, reservations, now)
 }
 
-type saveFunc func(ctx context.Context, decision domain.Decision, request domain.Request, reservations []domain.Reservation) error
+type saveFunc func(ctx context.Context, decision domain.Decision, request domain.Request, hold domain.Hold) ([]domain.Reserved, error)
 
 func (c *Commands) evaluate(ctx context.Context, decision domain.Decision, request domain.Request, inForce policyapi.InForce, now time.Time, save saveFunc) (DecideOutput, error) {
 	assessment, err := c.assess(ctx, request, inForce, now)
 	if err != nil {
 		return DecideOutput{}, err
 	}
-	reservations := domain.ToReservations(assessment.Charges)
-	reserved, err := c.reserve(ctx, request.Context, inForce.Mode, &assessment, reservations)
+	hold := toHold(inForce.Mode, assessment)
+	if assessment.Verdict == policyapi.EffectReview && len(hold.Reservations) == 0 {
+		if err = c.checkTotals(ctx, request.Context, &assessment); err != nil {
+			return DecideOutput{}, err
+		}
+	}
+	before := decision
+	decision.Decide(inForce, assessment.Verdict, assessment.Findings, request.ExpiresIn, now)
+	results, err := save(ctx, decision, request, hold)
 	if err != nil {
 		return DecideOutput{}, err
 	}
-	decision.Decide(inForce, assessment.Verdict, assessment.Findings, request.ExpiresIn, now)
-	if err = save(ctx, decision, request, reserved); err != nil {
+	accepted, exceeded, err := readResults(hold, results)
+	if err != nil {
 		return DecideOutput{}, err
+	}
+	if len(exceeded) > 0 {
+		addExceeded(&assessment, exceeded)
+		decision = before
+		decision.Decide(inForce, assessment.Verdict, assessment.Findings, request.ExpiresIn, now)
+		if err = c.store.ReviseAttempt(ctx, decision, accepted); err != nil {
+			return DecideOutput{}, err
+		}
 	}
 	if decision.Outcome != policyapi.EffectAllow {
 		if err = c.store.RecordOutcome(ctx, decision); err != nil {
@@ -138,6 +153,37 @@ func (c *Commands) evaluate(ctx context.Context, decision domain.Decision, reque
 		}
 	}
 	return DecideOutput{Decision: decision}, nil
+}
+
+// toHold is what the attempt tries to take: the limits of an allow, or in advisory mode of any verdict, past the
+// ceiling.
+func toHold(mode policyapi.Mode, assessment policyapi.Assessment) domain.Hold {
+	switch {
+	case mode == policyapi.ModeAdvisory:
+		return domain.Hold{Reservations: domain.ToReservations(assessment.Charges), Bound: domain.BoundNone}
+	case assessment.Verdict == policyapi.EffectAllow:
+		return domain.Hold{Reservations: domain.ToReservations(assessment.Charges), Bound: domain.BoundCeiling}
+	default:
+		return domain.Hold{}
+	}
+}
+
+// readResults splits what the counters took from the limits it exceeded.
+func readResults(hold domain.Hold, results []domain.Reserved) ([]domain.Reservation, map[string]bool, error) {
+	accepted := make([]domain.Reservation, 0, len(results))
+	exceeded := map[string]bool{}
+	for i, result := range results {
+		reservation := hold.Reservations[i]
+		if result.Accepted {
+			accepted = append(accepted, reservation)
+		} else if hold.Bound == domain.BoundNone {
+			return nil, nil, errs.New(errcodes.AmountOverflow, "the total of a limit does not fit in a 64-bit integer")
+		}
+		if !result.Accepted || result.Total > reservation.Ceiling {
+			exceeded[reservation.Key] = true
+		}
+	}
+	return accepted, exceeded, nil
 }
 
 // assess runs the rules of the version in force. With the mode off nothing runs.
@@ -155,65 +201,21 @@ func (c *Commands) assess(ctx context.Context, request domain.Request, inForce p
 	return compiled.Evaluate(request.ToInput(now)), nil
 }
 
-// reserve takes the limits of the decision and adds to assessment the ones it exceeded. It answers what the decision
-// holds: everything, or nothing when it is not an allow.
-func (c *Commands) reserve(ctx context.Context, contextName string, mode policyapi.Mode, assessment *policyapi.Assessment, reservations []domain.Reservation) ([]domain.Reservation, error) {
+// checkTotals adds to assessment the limits the transaction would exceed, without taking anything.
+func (c *Commands) checkTotals(ctx context.Context, contextName string, assessment *policyapi.Assessment) error {
+	reservations := domain.ToReservations(assessment.Charges)
 	if len(reservations) == 0 {
-		return nil, nil
+		return nil
 	}
-	if mode == policyapi.ModeAdvisory {
-		return reservations, c.countPastCeiling(ctx, contextName, assessment, reservations)
-	}
-	switch assessment.Verdict {
-	case policyapi.EffectDeny:
-		return nil, nil
-	case policyapi.EffectReview:
-		return nil, c.checkTotals(ctx, contextName, assessment, reservations)
-	}
-	results, err := c.store.Reserve(ctx, contextName, reservations, domain.BoundCeiling)
-	if err != nil {
-		return nil, err
-	}
-	accepted := make([]domain.Reservation, 0, len(reservations))
-	exceeded := map[string]bool{}
-	for i, result := range results {
-		if result.Accepted {
-			accepted = append(accepted, reservations[i])
-			continue
-		}
-		exceeded[reservations[i].Key] = true
-	}
-	if len(exceeded) == 0 {
-		return reservations, nil
-	}
-	addExceeded(assessment, exceeded)
-	return nil, c.store.ReturnReserved(ctx, contextName, accepted)
-}
-
-func (c *Commands) countPastCeiling(ctx context.Context, contextName string, assessment *policyapi.Assessment, reservations []domain.Reservation) error {
-	results, err := c.store.Reserve(ctx, contextName, reservations, domain.BoundNone)
-	if err != nil {
-		return err
-	}
-	exceeded := map[string]bool{}
-	for i, result := range results {
-		if !result.Accepted {
-			return errs.New(errcodes.AmountOverflow, "the total of a limit does not fit in a 64-bit integer")
-		}
-		exceeded[reservations[i].Key] = result.Total > reservations[i].Ceiling
-	}
-	addExceeded(assessment, exceeded)
-	return nil
-}
-
-func (c *Commands) checkTotals(ctx context.Context, contextName string, assessment *policyapi.Assessment, reservations []domain.Reservation) error {
 	totals, err := c.store.ReadTotals(ctx, contextName, reservations)
 	if err != nil {
 		return err
 	}
 	exceeded := map[string]bool{}
 	for i, r := range reservations {
-		exceeded[r.Key] = !r.Fits(totals[i])
+		if !r.Fits(totals[i]) {
+			exceeded[r.Key] = true
+		}
 	}
 	addExceeded(assessment, exceeded)
 	return nil
@@ -250,10 +252,8 @@ func (c *Commands) Evaluate(ctx context.Context, request domain.Request) (Evalua
 		if err != nil {
 			return err
 		}
-		if reservations := domain.ToReservations(assessment.Charges); len(reservations) > 0 {
-			if err = c.checkTotals(ctx, request.Context, &assessment, reservations); err != nil {
-				return err
-			}
+		if err = c.checkTotals(ctx, request.Context, &assessment); err != nil {
+			return err
 		}
 		out = Evaluation{InForce: inForce, Outcome: assessment.Verdict, Verdict: assessment.Verdict, Findings: assessment.Findings}
 		if inForce.Mode != policyapi.ModeEnforce {

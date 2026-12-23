@@ -38,6 +38,12 @@ const (
 	BoundNone
 )
 
+// Hold is what an attempt takes from the counters. The zero value takes nothing.
+type Hold struct {
+	Reservations []Reservation
+	Bound        Bound
+}
+
 // Store is the write side. Every method but RunInTx joins its transaction. A transaction locks the decision before the
 // counters, and the counters in the order of the reservations.
 type Store interface {
@@ -52,18 +58,23 @@ type Store interface {
 	LockDecision(ctx context.Context, id ids.UUID, clientID string) (Decision, []Reservation, error)
 	// LockNextLapsed skips the decisions another transaction holds and those in skip.
 	LockNextLapsed(ctx context.Context, now time.Time, skip []ids.UUID) (Decision, []Reservation, bool, error)
-	CreateDecision(ctx context.Context, decision Decision, request Request, reservations []Reservation) error
-	SaveAttempt(ctx context.Context, decision Decision, request Request, reservations []Reservation) error
-	SaveSettled(ctx context.Context, decision Decision) error
+
+	// CreateDecision and SaveAttempt write the attempt and then take hold, in one round trip that ends in the counters:
+	// a busy counter is locked only from there to the commit. They answer each reservation, in order. When one was not
+	// accepted, ReviseAttempt has to correct what was written.
+	CreateDecision(ctx context.Context, decision Decision, request Request, hold Hold) ([]Reserved, error)
+	SaveAttempt(ctx context.Context, decision Decision, request Request, hold Hold) ([]Reserved, error)
+	// ReviseAttempt writes the answer the counters changed. When it is not an allow anymore, the attempt holds nothing:
+	// the reservations in accepted leave the counters.
+	ReviseAttempt(ctx context.Context, decision Decision, accepted []Reservation) error
 
 	// ReadTotals answers the total of each counter, in the order of reservations.
 	ReadTotals(ctx context.Context, contextName string, reservations []Reservation) ([]int64, error)
-	Reserve(ctx context.Context, contextName string, reservations []Reservation, bound Bound) ([]Reserved, error)
-	// ReturnReserved takes the reservations back out of the counters.
-	ReturnReserved(ctx context.Context, contextName string, reservations []Reservation) error
-	// Confirm adds amount to the confirmed part and answers the new totals. held says whether the counters still have
-	// the reservations, which then leave the reserved part.
-	Confirm(ctx context.Context, contextName string, reservations []Reservation, amount int64, held bool) ([]int64, error)
+	// SaveReturned saves a decision that ended without the transaction and takes its reservations out of the counters.
+	SaveReturned(ctx context.Context, decision Decision, reservations []Reservation) error
+	// SaveConfirmed saves a confirmed decision, adds its amount to the confirmed part and answers the new totals. held
+	// says whether the counters still have the reservations, which then leave the reserved part.
+	SaveConfirmed(ctx context.Context, decision Decision, reservations []Reservation, held bool) ([]int64, error)
 
 	// ReadOldestLapsed answers the earliest deadline that passed and still holds its reservation, or nil.
 	ReadOldestLapsed(ctx context.Context, now time.Time) (*time.Time, error)
