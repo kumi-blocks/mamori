@@ -64,6 +64,7 @@ type RouteOptions struct {
 	// License refuses the administrative creations while it is expired (ADR 04).
 	License          httpkit.LicenseGate
 	CompiledPolicies int
+	DecisionTimeout  time.Duration
 	Clock            clock.Clock
 	Logger           *slog.Logger
 }
@@ -79,7 +80,7 @@ func ListRoutes(db *pgstore.DB, opts RouteOptions) ([]httpkit.Registrar, error) 
 	if err != nil {
 		return nil, err
 	}
-	decisions := decisionpg.NewStore(db, compiled)
+	decisions := decisionpg.NewStore(db, compiled, opts.DecisionTimeout)
 	return []httpkit.Registrar{
 		policyhttp.NewRoutes(policycommand.New(policies, policies, policies, opts.Clock), policyquery.New(policies), opts.License, opts.Logger),
 		decisionhttp.NewRoutes(decisioncommand.New(decisions, opts.Clock, metrics), decisionquery.New(decisions), opts.Clock, opts.Logger),

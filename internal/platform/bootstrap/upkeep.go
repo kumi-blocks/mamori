@@ -35,7 +35,7 @@ func newUpkeepRunner(db *pgstore.DB, cfg Config, c clock.Clock, logger *slog.Log
 		return nil, err
 	}
 	return upkeep.NewRunner(upkeep.Options{
-		Commands: decisioncommand.New(decisionpg.NewStore(db, compiled), c, metrics), Recorder: recorder, Clock: c, Logger: logger,
+		Commands: decisioncommand.New(decisionpg.NewStore(db, compiled, 0), c, metrics), Recorder: recorder, Clock: c, Logger: logger,
 		Batch: cfg.ExpiryBatch, Retention: cfg.RequestRetention,
 	}), nil
 }

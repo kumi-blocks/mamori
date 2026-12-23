@@ -50,6 +50,41 @@ func TestConcurrentDecisionsNeverPassTheCeiling(t *testing.T) {
 	api.requireCounter("account", ceiling*10, 0)
 }
 
+func TestABusyCounterRefusesInTimeAndKeepsTheKeyUsable(t *testing.T) {
+	api := newTenantInstance(t)
+	api.bind(accountLimit, "enforce")
+	open := api.require(api.decide("open", transaction("busy", "10")), http.StatusCreated)
+	api.router = newRouter(t, openDB(t, appURL), api.clock, 200*time.Millisecond)
+
+	ctx := context.Background()
+	blocker, err := connect(t, appURL, api.tenant.ID).Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = blocker.Exec(ctx, `SELECT 1 FROM limit_counters FOR UPDATE`); err != nil {
+		t.Fatal(err)
+	}
+	const requests = 40
+	outcomes := make([]response, requests)
+	var wg sync.WaitGroup
+	for n := range requests {
+		wg.Go(func() { outcomes[n] = api.decide("k"+strconv.Itoa(n), transaction("busy", "10")) })
+	}
+	wg.Wait()
+	for _, got := range outcomes {
+		api.requireCode(got, http.StatusServiceUnavailable, "KUMI-0015")
+	}
+	api.requireCode(api.settle(open.id(), "confirm", `{"attempt":1}`), http.StatusServiceUnavailable, "KUMI-0015")
+	api.requireField(api.require(api.decide("free", transaction("free", "10")), http.StatusCreated), "outcome", "allow")
+
+	if err = blocker.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	api.requireField(api.require(api.decide("k0", transaction("busy", "10")), http.StatusCreated), "outcome", "allow")
+	api.require(api.settle(open.id(), "confirm", `{"attempt":1}`), http.StatusOK)
+	api.requireCounter("account", 20, 10)
+}
+
 func TestARepeatedKeyAnswersByTheState(t *testing.T) {
 	api := newTenantInstance(t)
 	api.bind(accountLimit, "enforce")

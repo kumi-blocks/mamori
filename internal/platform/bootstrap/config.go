@@ -39,8 +39,11 @@ type Config struct {
 	// TenantScanInterval is how often the workers look for tenants the registry got since they started.
 	TenantScanInterval time.Duration `env:"MAMORI_TENANT_SCAN_INTERVAL" envDefault:"5s"`
 	// CompiledPolicies caps the policy versions each instance keeps compiled.
-	CompiledPolicies int           `env:"MAMORI_COMPILED_POLICIES" envDefault:"1000"`
-	ExpiryInterval   time.Duration `env:"MAMORI_EXPIRY_INTERVAL" envDefault:"5s"`
+	CompiledPolicies int `env:"MAMORI_COMPILED_POLICIES" envDefault:"1000"`
+	// DecisionTimeout ends the transaction of a decision, a confirm or a release before the caller, who waits 250 ms
+	// (ADR 43), gives up on it.
+	DecisionTimeout time.Duration `env:"MAMORI_DECISION_TIMEOUT" envDefault:"200ms"`
+	ExpiryInterval  time.Duration `env:"MAMORI_EXPIRY_INTERVAL" envDefault:"5s"`
 	// ExpiryBatch caps the decisions one tenant expires per tick, so one tenant does not hold the loop.
 	ExpiryBatch     int           `env:"MAMORI_EXPIRY_BATCH" envDefault:"500"`
 	CleanupInterval time.Duration `env:"MAMORI_CLEANUP_INTERVAL" envDefault:"10m"`
@@ -60,6 +63,7 @@ func checkConfig(cfg Config) error {
 	for name, value := range map[string]time.Duration{
 		"MAMORI_TENANT_SCAN_INTERVAL": cfg.TenantScanInterval, "MAMORI_EXPIRY_INTERVAL": cfg.ExpiryInterval,
 		"MAMORI_CLEANUP_INTERVAL": cfg.CleanupInterval, "MAMORI_REQUEST_RETENTION": cfg.RequestRetention,
+		"MAMORI_DECISION_TIMEOUT": cfg.DecisionTimeout,
 	} {
 		if value <= 0 {
 			problems = append(problems, fmt.Errorf("%s must be positive", name))

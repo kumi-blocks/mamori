@@ -175,7 +175,8 @@ func addAPI(a *app.App, cfg Config, tenants *tenantregistry.Registry, db *postgr
 		return nil, err
 	}
 	routes, err := ListRoutes(db, RouteOptions{
-		License: checker, CompiledPolicies: cfg.CompiledPolicies, Clock: clock.System(), Logger: a.Logger(),
+		License: checker, CompiledPolicies: cfg.CompiledPolicies, DecisionTimeout: cfg.DecisionTimeout,
+		Clock: clock.System(), Logger: a.Logger(),
 	})
 	if err != nil {
 		return nil, err

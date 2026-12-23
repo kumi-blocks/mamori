@@ -92,7 +92,7 @@ type scenario struct {
 
 func newScenario(t *testing.T, name, limits string, roundTrip time.Duration) *scenario {
 	t.Helper()
-	api := instance{t: t, router: newRouter(t, openSlowDB(t, roundTrip), clock.System()), tenant: tenants.AddTenant(tenanttest.NewTenant())}
+	api := instance{t: t, router: newRouter(t, openSlowDB(t, roundTrip), clock.System(), patience), tenant: tenants.AddTenant(tenanttest.NewTenant())}
 	api.bind(largeAmount+limits+"]", "enforce")
 	return &scenario{name: fmt.Sprintf("%s, rede %s", name, roundTrip), api: api, open: map[float64][]run{}}
 }

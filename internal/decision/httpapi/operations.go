@@ -24,6 +24,7 @@ var createDecisionOperation = httpkit.Operation{
 		"| expired or released | a new evaluation, with a higher `attempt` |\n" +
 		"| confirmed | `settled` |\n\n" +
 		"The same key with another request is `422` `KUMI-0008`. The key belongs to your app: another app may use the same.\n\n" +
+		"A `503` `KUMI-0015` says nothing about the transaction: do not go on, and repeat the request with the same key.\n\n" +
 		"In `advisory` mode `outcome` is always `allow`, `verdict` says what the policy would do, and the limits count even\n" +
 		"past their ceiling. In `off` mode nothing is evaluated or counted. A context without a policy is `422` `MAMORI-0007`.\n\n" +
 		"The hours and periods of the limits follow the clock of the server.",

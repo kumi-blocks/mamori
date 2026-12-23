@@ -61,6 +61,7 @@ Nenhum evento leva contas, metadados ou quem iniciou a transação.
 | `DATABASE_SCHEMA` | `mamori` | Base do schema, `<base>_mamori` |
 | `MAMORI_WORKERS` | `relay,expiry,cleanup` | Workers que este processo roda |
 | `MAMORI_REQUEST_RETENTION` | `2160h` | Por quanto tempo o pedido completo de uma decisão e as reservas dela são guardados |
+| `MAMORI_DECISION_TIMEOUT` | `200ms` | Tempo máximo de uma decisão, confirmação ou liberação no banco. Depois disso a resposta é `503`, e repetir o pedido é seguro |
 | `MAMORI_EXPIRY_INTERVAL` | `5s` | Intervalo entre duas buscas por reservas vencidas |
 | `MAMORI_EXPIRY_BATCH` | `500` | Máximo de decisões que um tenant vence por busca |
 | `MAMORI_COMPILED_POLICIES` | `1000` | Versões de política compiladas que cada instância mantém |

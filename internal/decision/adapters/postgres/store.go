@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/kumi-blocks/libs/kumi-core/go/errs"
 	"github.com/kumi-blocks/libs/kumi-core/go/ids"
 	pgstore "github.com/kumi-blocks/libs/kumi-store/go/postgres"
@@ -22,6 +24,7 @@ import (
 type Store struct {
 	pgtx.Runner
 	policies policyapi.Policies
+	timeout  time.Duration
 }
 
 var (
@@ -29,11 +32,42 @@ var (
 	_ domain.Reader = (*Store)(nil)
 )
 
-func NewStore(db *pgstore.DB, policies policyapi.Policies) *Store {
-	return &Store{Runner: pgtx.NewRunner(db), policies: policies}
+// NewStore gives up a transaction after timeout. Zero waits as long as it takes, for the workers.
+func NewStore(db *pgstore.DB, policies policyapi.Policies, timeout time.Duration) *Store {
+	return &Store{Runner: pgtx.NewRunner(db), policies: policies, timeout: timeout}
+}
+
+// RunInTx answers KUMI-0015 when the time is over, so that a queue on one counter does not keep every connection of the
+// pool. Nothing says whether the commit got through: the caller repeats the request and gets the answer it has.
+func (s *Store) RunInTx(ctx context.Context, fn func(ctx context.Context) error) error {
+	if s.timeout <= 0 {
+		return s.Runner.RunInTx(ctx, fn)
+	}
+	limited, cancel := context.WithTimeout(ctx, s.timeout)
+	defer cancel()
+	err := s.Runner.RunInTx(limited, fn)
+	var pgErr *pgconn.PgError
+	lockTimedOut := errors.As(err, &pgErr) && pgErr.Code == codeLockNotAvailable
+	if lockTimedOut || (err != nil && limited.Err() != nil && ctx.Err() == nil) {
+		return errs.Wrap(errs.Unavailable, err, "the decision took too long, repeat the request")
+	}
+	return err
+}
+
+// queueLockTimeout ends a wait for a counter before the timeout of the transaction does: Postgres then drops the
+// request from the queue, and the connection stays good. A cancelled context closes the connection, and the server
+// only notices once it gets the lock.
+func (s *Store) queueLockTimeout(batch *pgx.Batch) {
+	if s.timeout > 0 {
+		batch.Queue(setLockTimeout, strconv.FormatInt((s.timeout*3/4).Milliseconds(), 10))
+	}
 }
 
 const (
+	codeLockNotAvailable = "55P03"
+
+	setLockTimeout = `SELECT set_config('lock_timeout', $1, true)`
+
 	tryLockRequest = `SELECT pg_try_advisory_xact_lock(hashtextextended($1 || ' decision ' || $2 || ' ' || $3, 0))`
 
 	decisionColumns = `id, client_id, idempotency_key, request_hash, context, operation, asset, amount, policy_id, policy_version,
@@ -95,6 +129,7 @@ func (s *Store) Open(ctx context.Context, key domain.Key, contextName string) (d
 		}
 		var locked bool
 		batch := &pgx.Batch{}
+		s.queueLockTimeout(batch)
 		batch.Queue(tryLockRequest, tenant.ID.String(), key.ClientID, key.Value).QueryRow(func(row pgx.Row) error {
 			return row.Scan(&locked)
 		})
@@ -148,6 +183,7 @@ func (s *Store) LockDecision(ctx context.Context, id ids.UUID, clientID string) 
 	)
 	err := s.Write(ctx, "lock_decision", func(ctx context.Context, tx pgx.Tx) error {
 		batch := &pgx.Batch{}
+		s.queueLockTimeout(batch)
 		batch.Queue(selectDecision+`WHERE id = $1 AND client_id = $2 FOR UPDATE`, id, clientID).QueryRow(func(row pgx.Row) error {
 			var scanErr error
 			decision, scanErr = scanDecision(row)

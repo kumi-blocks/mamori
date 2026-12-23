@@ -38,6 +38,7 @@ same commit that changes the behavior.
 - The same key with another request is refused. A key belongs to the client that sent it, and only that client confirms, releases or reads the outcome.
 - A `deny` or a `review` reserves nothing. A `review` expires in 24 hours.
 - In `advisory` the outcome is always `allow`, the verdict tells the truth and the limits count past their ceiling. In `off` nothing is evaluated or counted.
+- A decision, a confirm or a release that takes more than 200 ms (`MAMORI_DECISION_TIMEOUT`) is given up and answers `503` `KUMI-0015`. Repeating it is safe.
 - A confirm counts in the period the decision was made in, with the real amount.
 
 ## Data

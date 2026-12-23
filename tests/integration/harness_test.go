@@ -29,7 +29,11 @@ import (
 	policypg "github.com/kumi-blocks/mamori/internal/policy/adapters/postgres"
 )
 
-const gateway = "gateway"
+const (
+	gateway = "gateway"
+	// patience lets a test queue more decisions on one counter than a caller would wait for.
+	patience = time.Minute
+)
 
 type activeLicense struct{}
 
@@ -45,10 +49,10 @@ type instance struct {
 
 func newInstance(t *testing.T, tenant tenancy.Tenant, at *clock.Fake) instance {
 	t.Helper()
-	return instance{t: t, router: newRouter(t, openDB(t, appURL), at), clock: at, tenant: tenant}
+	return instance{t: t, router: newRouter(t, openDB(t, appURL), at, patience), clock: at, tenant: tenant}
 }
 
-func newRouter(t *testing.T, db *pgstore.DB, at clock.Clock) http.Handler {
+func newRouter(t *testing.T, db *pgstore.DB, at clock.Clock, timeout time.Duration) http.Handler {
 	t.Helper()
 	spec, err := bootstrap.ExportSpec()
 	if err != nil {
@@ -56,7 +60,7 @@ func newRouter(t *testing.T, db *pgstore.DB, at clock.Clock) http.Handler {
 	}
 	logger := slog.New(slog.DiscardHandler)
 	routes, err := bootstrap.ListRoutes(db, bootstrap.RouteOptions{
-		License: activeLicense{}, CompiledPolicies: 10, Clock: at, Logger: logger,
+		License: activeLicense{}, CompiledPolicies: 10, DecisionTimeout: timeout, Clock: at, Logger: logger,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -108,7 +112,7 @@ func newJobs(t *testing.T, at clock.Clock) *decisioncommand.Commands {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return decisioncommand.New(decisionpg.NewStore(openDB(t, jobsURL), compiled), at, metrics)
+	return decisioncommand.New(decisionpg.NewStore(openDB(t, jobsURL), compiled, 0), at, metrics)
 }
 
 type response struct {
