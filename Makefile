@@ -44,7 +44,9 @@ test-integration:
 # LOAD_NETWORK picks one of the round trips of TestLoad: 0s or 1ms.
 LOAD_NETWORK ?= .
 test-load:
-	go test -tags integration,load -count=1 -timeout 20m -run '^TestLoad$$/$(LOAD_NETWORK)' -v ./tests/integration/...
+	mkdir -p bin
+	go test -tags integration,load -count=1 -timeout 20m -run '^TestLoad$$/$(LOAD_NETWORK)' -v -cpuprofile bin/load.cpu -o bin/load.test ./tests/integration/
+	go tool pprof -top -cum -nodecount 60 bin/load.test bin/load.cpu
 
 lint: migrate-lint api-lint
 	test -z "$$(gofmt -l .)" || (gofmt -l . && exit 1)

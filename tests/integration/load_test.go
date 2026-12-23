@@ -45,6 +45,7 @@ const (
 func init() {
 	serverOptions = []testcontainers.ContainerCustomizer{testcontainers.WithCmd(
 		"postgres", "-c", "fsync=on", "-c", "shared_buffers=1GB", "-c", "max_wal_size=8GB", "-c", "track_wal_io_timing=on",
+		"-c", "shared_preload_libraries=pg_stat_statements", "-c", "pg_stat_statements.track_planning=on",
 	)}
 }
 
@@ -261,6 +262,9 @@ func TestLoad(t *testing.T) {
 
 func measureLoad(t *testing.T, roundTrip time.Duration) {
 	admin := connect(t, adminURL, ids.Nil)
+	if _, err := admin.Exec(context.Background(), "CREATE EXTENSION IF NOT EXISTS pg_stat_statements SCHEMA public"); err != nil {
+		t.Fatal(err)
+	}
 	scenarios := []*scenario{
 		newScenario(t, "limite por conta", accountTotal, roundTrip),
 		newScenario(t, "limite do contexto", contextTotal+","+accountTotal, roundTrip),
@@ -321,11 +325,38 @@ FROM pg_stat_io WHERE object = 'wal'`).Scan(&fsyncs, &fsyncTime); err != nil {
 		t.Fatal(err)
 	}
 	fmt.Fprintf(&out, "\n%d fsyncs do WAL, %.2f ms em média.\n", fsyncs, fsyncTime/float64(max(fsyncs, 1)))
+	writeStatements(t, &out, admin)
 	t.Log("\n" + out.String())
 	if path := os.Getenv("GITHUB_STEP_SUMMARY"); path != "" {
 		if err := os.WriteFile(path, []byte(out.String()), 0o600); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+const selectStatements = `SELECT calls, mean_plan_time, mean_exec_time, total_plan_time + total_exec_time,
+shared_blks_hit / calls, left(regexp_replace(query, '\s+', ' ', 'g'), 110)
+FROM public.pg_stat_statements s JOIN pg_roles r ON r.oid = s.userid
+WHERE r.rolname = $1 ORDER BY 4 DESC LIMIT 12`
+
+// writeStatements shows where the database spent its time, waits for locks included.
+func writeStatements(t *testing.T, out *strings.Builder, admin *pgx.Conn) {
+	t.Helper()
+	rows, err := admin.Query(context.Background(), selectStatements, pgtest.AppRole)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out.WriteString("\n| Chamadas | Planejar (ms) | Executar (ms) | Total (ms) | Blocos por chamada | Consulta |\n|---|---|---|---|---|---|\n")
+	var (
+		calls, blocks     int64
+		plan, exec, total float64
+		query             string
+	)
+	if _, err = pgx.ForEachRow(rows, []any{&calls, &plan, &exec, &total, &blocks, &query}, func() error {
+		fmt.Fprintf(out, "| %d | %.3f | %.3f | %.0f | %d | `%s` |\n", calls, plan, exec, total, blocks, strings.ReplaceAll(query, "|", "\\|"))
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
 }
 
