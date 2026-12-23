@@ -89,6 +89,11 @@ func buildProgram(expression string) (cel.Program, error) {
 	if err != nil {
 		return nil, err
 	}
+	return planProgram(env, checked)
+}
+
+// planProgram runs what is constant in the expression, so it refuses a constant that fails, such as int("a").
+func planProgram(env *cel.Env, checked *cel.Ast) (cel.Program, error) {
 	return env.Program(checked, cel.EvalOptions(cel.OptOptimize))
 }
 
@@ -112,6 +117,9 @@ func checkExpression(rule Rule) string {
 	}
 	if estimate.Max > maxExpressionCost {
 		return fmt.Sprintf("may cost %d to evaluate, over the ceiling of %d", estimate.Max, maxExpressionCost)
+	}
+	if _, err = planProgram(env, checked); err != nil {
+		return err.Error()
 	}
 	return ""
 }

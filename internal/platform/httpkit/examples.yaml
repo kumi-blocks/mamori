@@ -3,7 +3,7 @@ createPolicy:
     main:
       value:
         name: Pix out
-        rules:
+        rules: &rules
         - code: blocked_destination
           expression: metadata.destination_risk == "high"
           effect: deny
@@ -11,7 +11,7 @@ createPolicy:
           asset: BRL
           expression: amount > 100000 && time.getHours("America/Sao_Paulo") < 6
           effect: review
-        limits:
+        limits: &limits
         - code: night
           measure: amount
           asset: BRL
@@ -32,11 +32,8 @@ createPolicy:
           revision: 1
           created_at: '2026-12-22T18:55:54.079Z'
           updated_at: '2026-12-22T18:55:54.079Z'
-          rules:
-          - code: blocked_destination
-            expression: metadata.destination_risk == "high"
-            effect: deny
-          limits: []
+          rules: *rules
+          limits: *limits
 getPolicy:
   responses:
     '200':
@@ -55,11 +52,8 @@ publishPolicy:
           published_by: 01993f1a-7b20-7c10-8a5e-1f6a2b3c4d99
           published_at: '2026-12-22T19:02:10.120Z'
           policy_id: 01993f1a-7b20-7c10-8a5e-1f6a2b3c4d01
-          rules:
-          - code: blocked_destination
-            expression: metadata.destination_risk == "high"
-            effect: deny
-          limits: []
+          rules: *rules
+          limits: *limits
 putContext:
   request:
     main:

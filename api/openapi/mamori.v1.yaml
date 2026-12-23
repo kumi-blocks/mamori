@@ -3822,13 +3822,28 @@ paths:
                   value:
                     created_at: "2026-12-22T18:55:54.079Z"
                     id: 01993f1a-7b20-7c10-8a5e-1f6a2b3c4d01
-                    limits: []
+                    limits:
+                      - asset: BRL
+                        ceiling: "100000"
+                        code: night
+                        measure: amount
+                        on_exceed: deny
+                        per: account
+                        period: day
+                        timezone: America/Sao_Paulo
+                        window:
+                          from: "20:00"
+                          to: "06:00"
                     name: Pix out
                     revision: 1
                     rules:
                       - code: blocked_destination
                         effect: deny
                         expression: metadata.destination_risk == "high"
+                      - asset: BRL
+                        code: large_at_night
+                        effect: review
+                        expression: amount > 100000 && time.getHours("America/Sao_Paulo") < 6
                     updated_at: "2026-12-22T18:55:54.079Z"
               schema:
                 $ref: "#/components/schemas/Policy"
@@ -4100,13 +4115,28 @@ paths:
                   value:
                     created_at: "2026-12-22T18:55:54.079Z"
                     id: 01993f1a-7b20-7c10-8a5e-1f6a2b3c4d01
-                    limits: []
+                    limits:
+                      - asset: BRL
+                        ceiling: "100000"
+                        code: night
+                        measure: amount
+                        on_exceed: deny
+                        per: account
+                        period: day
+                        timezone: America/Sao_Paulo
+                        window:
+                          from: "20:00"
+                          to: "06:00"
                     name: Pix out
                     revision: 1
                     rules:
                       - code: blocked_destination
                         effect: deny
                         expression: metadata.destination_risk == "high"
+                      - asset: BRL
+                        code: large_at_night
+                        effect: review
+                        expression: amount > 100000 && time.getHours("America/Sao_Paulo") < 6
                     updated_at: "2026-12-22T18:55:54.079Z"
               schema:
                 $ref: "#/components/schemas/Policy"
@@ -4651,7 +4681,18 @@ paths:
               examples:
                 main:
                   value:
-                    limits: []
+                    limits:
+                      - asset: BRL
+                        ceiling: "100000"
+                        code: night
+                        measure: amount
+                        on_exceed: deny
+                        per: account
+                        period: day
+                        timezone: America/Sao_Paulo
+                        window:
+                          from: "20:00"
+                          to: "06:00"
                     policy_id: 01993f1a-7b20-7c10-8a5e-1f6a2b3c4d01
                     published_at: "2026-12-22T19:02:10.120Z"
                     published_by: 01993f1a-7b20-7c10-8a5e-1f6a2b3c4d99
@@ -4659,6 +4700,10 @@ paths:
                       - code: blocked_destination
                         effect: deny
                         expression: metadata.destination_risk == "high"
+                      - asset: BRL
+                        code: large_at_night
+                        effect: review
+                        expression: amount > 100000 && time.getHours("America/Sao_Paulo") < 6
                     version: 1
               schema:
                 $ref: "#/components/schemas/PolicyVersion"

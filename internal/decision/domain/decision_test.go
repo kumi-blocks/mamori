@@ -78,7 +78,7 @@ func TestEveryStatusAnswersEverySettlement(t *testing.T) {
 		{
 			from: StatusInReview, at: afterDeadline, answer: AnswerNone,
 			confirm: result{status: StatusInReview, refused: true},
-			release: result{status: StatusInReview, refused: true},
+			release: result{status: StatusExpired, settlement: SettleReserved},
 			expire:  result{status: StatusExpired, settlement: SettleReserved},
 		},
 		{

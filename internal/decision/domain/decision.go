@@ -186,10 +186,10 @@ func (d *Decision) Release(attempt int64, now time.Time) (Settlement, error) {
 	switch {
 	case d.Status == StatusReleased || d.Status == StatusExpired:
 		return SettleNothing, nil
-	case !d.Status.canBecome(StatusReleased):
-		return SettleNothing, d.refuseStatus()
 	case d.IsLapsed(now):
 		d.settle(StatusExpired, now)
+	case !d.Status.canBecome(StatusReleased):
+		return SettleNothing, d.refuseStatus()
 	default:
 		d.settle(StatusReleased, now)
 	}

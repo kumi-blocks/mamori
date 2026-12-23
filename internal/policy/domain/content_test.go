@@ -29,6 +29,8 @@ func TestValidateRefusesRulesThatCannotDecide(t *testing.T) {
 		{name: "looks for an unknown field", expression: `"bank" in source`, want: `no field "bank"`},
 		{name: "computes the field", expression: `source["acc" + "ount"] == "a"`, want: "read by one of its keys"},
 		{name: "uses the whole map", expression: `size(source) > 1`, want: "read by one of its keys"},
+		{name: "converts a constant that is not a number", expression: `int("abc") > 1`, want: "type conversion error"},
+		{name: "converts a constant inside a condition", expression: `asset == "BRL" && int("abc") > 1`, want: "type conversion error"},
 		{name: "costs too much", expression: `metadata.all(a, metadata.all(b, metadata.all(c, metadata[a] + metadata[b] != metadata[c])))`, want: "over the ceiling"},
 	}
 	for _, tt := range tests {
@@ -37,6 +39,9 @@ func TestValidateRefusesRulesThatCannotDecide(t *testing.T) {
 			if tt.want == "" {
 				if err != nil {
 					t.Fatal(err)
+				}
+				if _, err = (Content{Rules: []Rule{{Code: "r", Asset: tt.asset, Expression: tt.expression, Effect: EffectDeny}}}).Compile(); err != nil {
+					t.Fatalf("valid and does not compile: %v", err)
 				}
 				return
 			}
