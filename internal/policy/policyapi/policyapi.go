@@ -5,6 +5,7 @@ import (
 	"context"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/kumi-blocks/libs/kumi-core/go/ids"
 
 	"github.com/kumi-blocks/mamori/internal/policy/domain"
 )
@@ -13,6 +14,7 @@ type (
 	Assessment  = domain.Assessment
 	Charge      = domain.Charge
 	Compiled    = domain.Compiled
+	Content     = domain.Content
 	Effect      = domain.Effect
 	Finding     = domain.Finding
 	FindingKind = domain.FindingKind
@@ -45,6 +47,17 @@ const (
 )
 
 type InForce = domain.InForce
+
+type Draft struct {
+	PolicyID ids.UUID
+	Revision int64
+	Content  Content
+}
+
+// Drafts reads what is not published yet. It joins the transaction of the use case.
+type Drafts interface {
+	LoadDraft(ctx context.Context, policyID ids.UUID) (Draft, error)
+}
 
 // CheckContext refuses the names no caller of the API may use.
 func CheckContext(name string) error { return domain.CheckContext(name) }

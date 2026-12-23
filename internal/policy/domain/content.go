@@ -75,6 +75,17 @@ func (c Content) ReadReviewWindow() time.Duration {
 	return c.ReviewWindow
 }
 
+// ReadLongestPeriod is an upper bound of how far back the counters of the limits go. Zero is a policy that adds up nothing.
+func (c Content) ReadLongestPeriod() time.Duration {
+	const day = 24 * time.Hour
+	lengths := map[PeriodKind]time.Duration{PeriodDay: 2 * day, PeriodWeek: 8 * day, PeriodMonth: 32 * day}
+	var longest time.Duration
+	for _, limit := range c.Limits {
+		longest = max(longest, lengths[limit.Period])
+	}
+	return longest
+}
+
 // Rule applies to every asset, or to Asset alone. A rule that reads the amount must name its asset: 1000 means nothing
 // without one.
 type Rule struct {

@@ -20,7 +20,7 @@ type Config struct {
 	KafkaBrokers []string `env:"KAFKA_BROKERS"`
 	// KafkaGroupSuffix keeps a developer's local run out of the deployed service's consumer groups.
 	KafkaGroupSuffix string   `env:"KAFKA_GROUP_SUFFIX"`
-	Workers          []string `env:"MAMORI_WORKERS" envDefault:"relay,expiry,cleanup"`
+	Workers          []string `env:"MAMORI_WORKERS" envDefault:"relay,expiry,cleanup,simulation"`
 	Database         postgres.Config
 	// Schema is the base of the product's schema, <base>_mamori; every tenant shares it under row level security (ADR 21).
 	Schema     string `env:"DATABASE_SCHEMA" envDefault:"mamori"`

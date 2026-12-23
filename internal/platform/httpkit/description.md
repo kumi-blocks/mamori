@@ -26,6 +26,11 @@ A `review` reserves nothing and waits for a person until `expires_at`, by the
 app learns by the events `mamori.review.approved.v1`, `mamori.review.refused.v1` and
 `mamori.review.expired.v1`, or by `getDecisionOutcome`. Go on only when `outcome` is `allow`.
 
+## Simulations
+`createSimulation` tries the draft of a policy on what a context was already asked, so you see
+what would change before you publish. It runs later and changes nothing: read `getSimulation`
+until `status` is `done` or `failed`.
+
 ## Amounts and time
 Amounts are strings with a positive 64-bit integer in the minor unit of the asset: `"15000"`
 is R$ 150,00. The hours and the periods of a limit follow the clock of the server, in the

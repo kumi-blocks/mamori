@@ -47,6 +47,21 @@ linters:
               desc: de outro módulo, só a API pública (policy/policyapi) (ADR-0004)
             - pkg: github.com/kumi-blocks/mamori/internal/platform/bootstrap
               desc: só o bootstrap monta os módulos (ADR-0004)
+        simulation-boundary:
+          list-mode: lax
+          files:
+            - "**/internal/simulation/**"
+            - "!**/internal/simulation/domain/*_test.go"
+          allow:
+            - github.com/kumi-blocks/mamori/internal/policy/policyapi
+            - github.com/kumi-blocks/mamori/internal/decision/decisionapi
+          deny:
+            - pkg: github.com/kumi-blocks/mamori/internal/policy
+              desc: de outro módulo, só a API pública (policy/policyapi) (ADR-0004)
+            - pkg: github.com/kumi-blocks/mamori/internal/decision
+              desc: de outro módulo, só a API pública (decision/decisionapi) (ADR-0004)
+            - pkg: github.com/kumi-blocks/mamori/internal/platform/bootstrap
+              desc: só o bootstrap monta os módulos (ADR-0004)
         platform-boundary:
           files:
             - "**/internal/platform/**"
@@ -56,6 +71,13 @@ linters:
               desc: platform não conhece módulos; só o bootstrap os monta (ADR-0004)
             - pkg: github.com/kumi-blocks/mamori/internal/decision
               desc: platform não conhece módulos; só o bootstrap os monta (ADR-0004)
+        no-simulation:
+          files:
+            - "**/internal/policy/**"
+            - "**/internal/decision/**"
+          deny:
+            - pkg: github.com/kumi-blocks/mamori/internal/simulation
+              desc: a simulação lê os outros módulos; nenhum depende dela (ADR-0004)
         domain:
           files:
             - "**/internal/*/domain/**"

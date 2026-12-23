@@ -7,7 +7,7 @@ O Mamori é um produto por si só: funciona com qualquer ledger ou gateway. Ele 
 | `RUN_MODE` | O que roda |
 |---|---|
 | `api` | as rotas de `/mamori/v1` |
-| `worker` | `MAMORI_WORKERS=relay,expiry,cleanup`: publica os eventos, devolve as reservas vencidas e apaga o que passou do prazo |
+| `worker` | `MAMORI_WORKERS=relay,expiry,cleanup,simulation`: publica os eventos, devolve as reservas vencidas, apaga o que passou do prazo e roda as simulações |
 | `all` | os dois no mesmo processo |
 
 ## Como funciona
@@ -26,6 +26,8 @@ O Mamori é um produto por si só: funciona com qualquer ledger ou gateway. Ele 
 
 Um `review` espera uma pessoa, que aprova ou recusa com um motivo. O prazo é de cada política, 24 horas por padrão. O app sabe da resposta pelo evento `mamori.review.v1` ou perguntando o resultado da decisão, e só segue quando o `outcome` for `allow`.
 
+Antes de publicar, uma simulação passa o rascunho pelas decisões já registradas e mostra quantas mudariam, de quanto e por qual regra.
+
 Os limites são por valor ou por quantidade; por transação, dia, semana ou mês; no fuso que você escolher, com janela de horário opcional; para cada conta, grupo ou para o contexto inteiro. Duas decisões simultâneas não passam juntas de um teto.
 
 As regras completas de comportamento estão em [docs/domain-rules.md](docs/domain-rules.md).
@@ -39,6 +41,8 @@ As regras completas de comportamento estão em [docs/domain-rules.md](docs/domai
 | `POST /policies/{policy_id}/publish`, `/policies/{policy_id}/revert` e `PUT /contexts/{context}` | `mamori:policies:publish` |
 | `POST /decisions`, `/decisions/{decision_id}/confirm`, `/decisions/{decision_id}/release`, `GET /decisions/{decision_id}/outcome` e `POST /evaluations` | `mamori:decisions:write` |
 | `GET /decisions`, `/decisions/{decision_id}` e `GET /reviews` | `mamori:decisions:read` |
+| `POST /simulations` | `mamori:policies:write` |
+| `GET /simulations` e `/simulations/{simulation_id}` | `mamori:decisions:read` |
 | `POST /reviews/{decision_id}/approve` e `/reviews/{decision_id}/refuse` | `mamori:reviews:write` |
 
 Todas ficam em `/mamori/v1`. Quem pode chamar cada uma está em `api/openapi/mamori.v1.access.csv`, e o contrato, em `api/openapi/mamori.v1.yaml`. O Swagger UI fica em `/mamori/v1/docs` (`API_DOCS_MODE`: `protected` exige token, `public`, `off`).
@@ -63,7 +67,7 @@ Nenhum evento leva contas, metadados ou quem iniciou a transação.
 | `DATABASE_URL` | | Papel da API no Postgres. Não pode ser superusuário, `BYPASSRLS` nem dono das tabelas |
 | `MAMORI_JOBS_DATABASE_URL` | | Papel dos workers, diferente do da API |
 | `DATABASE_SCHEMA` | `mamori` | Base do schema, `<base>_mamori` |
-| `MAMORI_WORKERS` | `relay,expiry,cleanup` | Workers que este processo roda |
+| `MAMORI_WORKERS` | `relay,expiry,cleanup,simulation` | Workers que este processo roda |
 | `MAMORI_REQUEST_RETENTION` | `2160h` | Por quanto tempo o pedido completo de uma decisão e as reservas dela são guardados |
 | `MAMORI_DECISION_TIMEOUT` | `200ms` | Tempo máximo de uma decisão, confirmação, liberação ou resposta de revisão no banco. Depois disso a resposta é `503`, e repetir o pedido é seguro |
 | `MAMORI_EXPIRY_INTERVAL` | `5s` | Intervalo entre duas buscas por reservas vencidas |

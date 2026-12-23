@@ -15,6 +15,7 @@ import (
 	"github.com/kumi-blocks/mamori/internal/errcodes"
 	"github.com/kumi-blocks/mamori/internal/platform/pgtx"
 	"github.com/kumi-blocks/mamori/internal/policy/domain"
+	"github.com/kumi-blocks/mamori/internal/policy/policyapi"
 )
 
 // Store is the policies of the tenant in ctx. Row level security keeps every query to that tenant.
@@ -27,6 +28,7 @@ var (
 	_ domain.Repository = (*Store)(nil)
 	_ domain.Journal    = (*Store)(nil)
 	_ domain.Reader     = (*Store)(nil)
+	_ policyapi.Drafts  = (*Store)(nil)
 )
 
 func NewStore(db *pgstore.DB) *Store {
@@ -77,6 +79,14 @@ func (s *Store) LockPolicy(ctx context.Context, id ids.UUID) (domain.Policy, err
 
 func (s *Store) FindPolicy(ctx context.Context, id ids.UUID) (domain.Policy, error) {
 	return s.loadPolicy(ctx, "find_policy", s.Read, `SELECT `+policyColumns+` FROM policies WHERE id = $1`, id)
+}
+
+func (s *Store) LoadDraft(ctx context.Context, policyID ids.UUID) (policyapi.Draft, error) {
+	p, err := s.FindPolicy(ctx, policyID)
+	if errs.HasCode(err, errs.NotFound) {
+		return policyapi.Draft{}, errs.New(errcodes.UnknownPolicy, "no policy has this id")
+	}
+	return policyapi.Draft{PolicyID: p.ID, Revision: p.Revision, Content: p.Draft}, err
 }
 
 type runFunc func(ctx context.Context, operation string, fn func(ctx context.Context, tx pgx.Tx) error) error

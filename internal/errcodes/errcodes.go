@@ -15,13 +15,14 @@ var (
 	AmountOverflow     = errs.Define("MAMORI-0010", "amount_overflow", 422, 11, "Amount overflow")
 	LimitDenies        = errs.Define("MAMORI-0011", "limit_denies", 409, 9, "A limit that denies does not fit it anymore")
 	SelfApproval       = errs.Define("MAMORI-0012", "self_approval", 403, 7, "Who started a transaction does not approve it")
+	SimulationOpen     = errs.Define("MAMORI-0013", "simulation_open", 409, 9, "Another simulation is open")
 )
 
 // ListMamori is every MAMORI code; the contract test fails when no route declares one of them.
 func ListMamori() []errs.Definition {
 	return []errs.Definition{
 		InvalidPolicy, AlreadyExists, RevisionMismatch, UnknownPolicy, PolicyNotPublished, ContextReserved,
-		ContextNotBound, AttemptMismatch, DecisionNotOpen, AmountOverflow, LimitDenies, SelfApproval,
+		ContextNotBound, AttemptMismatch, DecisionNotOpen, AmountOverflow, LimitDenies, SelfApproval, SimulationOpen,
 	}
 }
 

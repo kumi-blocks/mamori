@@ -214,6 +214,9 @@ func addWorkers(a *app.App, cfg Config, tenants *tenantregistry.Registry, db *po
 			a.AddWorker(newCleanupWorker(runner, tenants, cfg, a.Logger()))
 		}
 	}
+	if workers.Simulation {
+		a.AddWorker(newSimulationWorker(db, tenants, cfg, clock.System(), a.Logger()))
+	}
 	if !workers.Relay {
 		return func() {}, nil
 	}

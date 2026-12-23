@@ -50,6 +50,17 @@ same commit that changes the behavior.
 - Who started the transaction does not approve it, when the request has the initiator with the id Kagi gives the person. They may refuse it.
 - The same answer of the same person is a repeat. Any other answer to an answered review is refused.
 
+## Simulations
+
+- A simulation copies the draft when it is asked for and changes no decision, counter or limit.
+- It goes through the recorded requests of one context in the order things happened. A release, an expiry or a confirm changes its counters when it did in real life, with the real amount.
+- A transaction the app was never told to go on with is taken as done in full: nobody knows what the app would have done.
+- In `enforce` mode what the draft denies uses no limit, and what it sends to review uses them only if a person approved it at the time. In `advisory` mode everything counts.
+- It reads before the period, as far back as the longest period of the limits, only to fill the counters.
+- Only the last attempt of a request is recorded, and only while the request is kept. The report compares verdicts, never what a person answered.
+- A tenant has one simulation open. One that needs more than a million counters fails as `too_large`. One whose process stopped starts over when its lease of 5 minutes ends, up to 5 times.
+- A report shows transactions, so reading it needs `mamori:decisions:read`.
+
 ## Data
 
 - The full request and the reservations of a decision are deleted after 90 days (`MAMORI_REQUEST_RETENTION`), once it is not open. The decision stays.

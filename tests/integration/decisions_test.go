@@ -235,6 +235,7 @@ func TestTenantsDoNotSeeEachOther(t *testing.T) {
 	}
 	other.requireCode(other.settle(id, "confirm", `{"attempt":1}`), http.StatusNotFound, "KUMI-0005")
 	owner.require(owner.review(owner.require(owner.decide("reviewed", transaction("b", "600")), http.StatusCreated).id(), "refuse"), http.StatusOK)
+	owner.require(owner.simulate(policyID, "enforce", owner.clock.Now().Add(-time.Hour)), http.StatusAccepted)
 
 	admin := connect(t, adminURL, ids.Nil)
 	rows, err := admin.Query(context.Background(), `SELECT c.relname, c.relrowsecurity AND c.relforcerowsecurity
@@ -258,8 +259,8 @@ WHERE c.relkind IN ('r', 'p') AND c.relnamespace = (current_schema())::regnamesp
 		}
 		seen[table] = true
 	}
-	if len(seen) != 9 {
-		t.Fatalf("tables with a tenant = %v, want 9", seen)
+	if len(seen) != 10 {
+		t.Fatalf("tables with a tenant = %v, want 10", seen)
 	}
 	for _, tenantID := range []ids.UUID{other.tenant.ID, ids.Nil} {
 		conn := connect(t, appURL, tenantID)

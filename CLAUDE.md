@@ -18,7 +18,7 @@ must name something an agent would get wrong without it.
 
 - The contract is code-first (huma). Operations live in `internal/*/httpapi/operations.go`, bodies in `types.go` beside them, `MAMORI-*` codes in `internal/errcodes`. Never hand edit `api/openapi/mamori.v1.yaml`. `TestCommittedSpecIsWhatTheCodeServes` fails when it drifts.
 - `command` and `query` are separate packages over one database. There is no projection: a decision reads the counter it changes in the same transaction.
-- `decision` uses `policy` only through `internal/policy/policyapi`. `depguard` refuses the rest.
+- `decision` uses `policy` only through `internal/policy/policyapi`. `simulation` uses the other two through `policyapi` and `decisionapi`, and none of them knows it. `depguard` refuses the rest.
 - A new scope goes in `internal/platform/httpkit/scopes.go`. A route without exactly one declared scope fails `TestScopeBlockDeclaresExactlyTheScopesTheRoutesRequire`. Give it its `callers` and `tenant` (ADR 42). `kumi-auth` decides who calls: never compare the tenant, the client or the amr of a token in Go (`TestOnlyKumiAuthTellsCallersApart`). SQL matches the client that owns a decision.
 - A new status or move goes in `transitions` of `internal/decision/domain`, never in an `if` of a use case.
 - A transaction locks the decision before the counters, and writes counters in the order of `domain.SortReservations`. Another order deadlocks.

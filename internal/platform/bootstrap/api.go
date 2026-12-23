@@ -29,6 +29,9 @@ import (
 	policycommand "github.com/kumi-blocks/mamori/internal/policy/command"
 	policyhttp "github.com/kumi-blocks/mamori/internal/policy/httpapi"
 	policyquery "github.com/kumi-blocks/mamori/internal/policy/query"
+	simulationpg "github.com/kumi-blocks/mamori/internal/simulation/adapters/postgres"
+	simulationhttp "github.com/kumi-blocks/mamori/internal/simulation/httpapi"
+	simulationquery "github.com/kumi-blocks/mamori/internal/simulation/query"
 )
 
 const (
@@ -84,6 +87,7 @@ func ListRoutes(db *pgstore.DB, opts RouteOptions) ([]httpkit.Registrar, error) 
 	return []httpkit.Registrar{
 		policyhttp.NewRoutes(policycommand.New(policies, policies, policies, opts.Clock), policyquery.New(policies), opts.License, opts.Logger),
 		decisionhttp.NewRoutes(decisioncommand.New(decisions, opts.Clock, metrics), decisionquery.New(decisions), opts.Clock, opts.Logger),
+		simulationhttp.NewRoutes(newSimulationCommands(db, decisions, opts.Clock), simulationquery.New(simulationpg.NewStore(db)), opts.License, opts.Clock, opts.Logger),
 	}, nil
 }
 
