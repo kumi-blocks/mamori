@@ -33,7 +33,7 @@ type SimulationSummary struct {
 	To          time.Time      `json:"to"`
 	Status      string         `json:"status" enum:"pending,running,done,failed"`
 	Evaluated   int64          `json:"evaluated" doc:"Decisions gone through so far. It has the ones before the period, which only fill the limits."`
-	Failure     *string        "json:\"failure,omitempty\" doc:\"Why it failed. `too_large` is more accounts or assets than a simulation takes: ask for a shorter period.\" enum:\"too_large,internal\""
+	Failure     *string        "json:\"failure,omitempty\" doc:\"Why it failed. `too_large` is more accounts, assets or transactions still open than a simulation takes: ask for a shorter period.\" enum:\"too_large,internal\""
 	RequestedBy string         `json:"requested_by" doc:"Id of who asked"`
 	CreatedAt   time.Time      `json:"created_at"`
 	FinishedAt  *time.Time     `json:"finished_at,omitempty"`
@@ -45,10 +45,10 @@ type Simulation struct {
 }
 
 type Report struct {
-	Decisions int64          `json:"decisions" doc:"Decisions made in the period"`
+	Decisions int64          `json:"decisions" doc:"Decisions made in the period, by the last attempt of each request"`
 	Changed   int64          `json:"changed" doc:"The ones that would have another verdict"`
 	Assets    []AssetReport  `json:"assets"`
-	Findings  []FindingCount `json:"findings" doc:"How many times each rule and limit of the draft applied"`
+	Findings  []FindingCount `json:"findings" doc:"How many times each rule and limit of the draft applied. In enforce mode the limits are not checked when a rule already denies."`
 }
 
 type AssetReport struct {

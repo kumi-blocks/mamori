@@ -1014,11 +1014,11 @@ components:
           format: int64
           type: integer
         decisions:
-          description: Decisions made in the period
+          description: Decisions made in the period, by the last attempt of each request
           format: int64
           type: integer
         findings:
-          description: How many times each rule and limit of the draft applied
+          description: How many times each rule and limit of the draft applied. In enforce mode the limits are not checked when a rule already denies.
           items:
             $ref: "#/components/schemas/FindingCount"
           type: array
@@ -1224,7 +1224,7 @@ components:
           format: int64
           type: integer
         failure:
-          description: "Why it failed. `too_large` is more accounts or assets than a simulation takes: ask for a shorter period."
+          description: "Why it failed. `too_large` is more accounts, assets or transactions still open than a simulation takes: ask for a shorter period."
           enum:
             - too_large
             - internal
@@ -1326,7 +1326,7 @@ components:
           format: int64
           type: integer
         failure:
-          description: "Why it failed. `too_large` is more accounts or assets than a simulation takes: ask for a shorter period."
+          description: "Why it failed. `too_large` is more accounts, assets or transactions still open than a simulation takes: ask for a shorter period."
           enum:
             - too_large
             - internal
