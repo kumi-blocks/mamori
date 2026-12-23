@@ -52,7 +52,7 @@ func (r *Runner) ExpireTenant(ctx context.Context, tenant tenancy.Tenant) error 
 	return nil
 }
 
-// CleanTenant deletes the requests past their retention and the counters no decision will read again.
+// CleanTenant deletes the requests past their retention, with their reservations, and the counters no decision will read again.
 func (r *Runner) CleanTenant(ctx context.Context, tenant tenancy.Tenant) error {
 	out, err := r.opts.Commands.Cleanup(tenancy.WithTenant(ctx, tenant), r.opts.Retention)
 	if out.Requests+out.Counters > 0 {

@@ -82,7 +82,7 @@ type CleanupOutput struct {
 	Counters int64
 }
 
-// Cleanup deletes the requests older than retention and the counters of periods that are over.
+// Cleanup deletes the requests older than retention, with their reservations, and the counters of periods that are over.
 func (c *Commands) Cleanup(ctx context.Context, retention time.Duration) (CleanupOutput, error) {
 	now := c.readNow()
 	requests, err := c.deleteBatches(ctx, now.Add(-retention), c.store.DeleteRequests)

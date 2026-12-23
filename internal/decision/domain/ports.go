@@ -68,7 +68,7 @@ type Store interface {
 	// ReadOldestLapsed answers the earliest deadline that passed and still holds its reservation, or nil.
 	ReadOldestLapsed(ctx context.Context, now time.Time) (*time.Time, error)
 	// DeleteRequests and DeleteCounters answer how many rows they took, up to limit. A counter with something reserved
-	// stays whatever its age.
+	// stays whatever its age, and so does the request of an open decision. A request goes with its reservations.
 	DeleteRequests(ctx context.Context, before time.Time, limit int) (int64, error)
 	DeleteCounters(ctx context.Context, before time.Time, limit int) (int64, error)
 

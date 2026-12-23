@@ -179,6 +179,8 @@ func TestCleanupForgetsTheRequestAndKeepsTheDecision(t *testing.T) {
 	api.bind(accountLimit, "enforce")
 	id := api.require(api.decide("k", transaction("a", "10")), http.StatusCreated).id()
 	api.require(api.settle(id, "confirm", `{"attempt":1}`), http.StatusOK)
+	renewed := api.require(api.decide("renewed", transaction("a", "20")), http.StatusCreated).id()
+	api.require(api.settle(renewed, "release", `{"attempt":1}`), http.StatusOK)
 	jobs, ctx := newJobs(t, api.clock), tenanttest.NewContext(api.tenant)
 	const retention = 90 * 24 * time.Hour
 
@@ -189,6 +191,7 @@ func TestCleanupForgetsTheRequestAndKeepsTheDecision(t *testing.T) {
 	if kept := api.require(api.asPerson(http.MethodGet, "/decisions/"+id, ""), http.StatusOK); kept.read("request") == nil {
 		t.Fatalf("the request is gone too early: %s", kept.raw)
 	}
+	api.requireField(api.require(api.decide("renewed", transaction("a", "20")), http.StatusCreated), "attempt", float64(2))
 	api.clock.Advance(2 * time.Hour)
 	if out, err := jobs.Cleanup(ctx, retention); err != nil || out.Requests != 1 {
 		t.Fatalf("cleanup after the retention = %+v, %v", out, err)
@@ -196,6 +199,12 @@ func TestCleanupForgetsTheRequestAndKeepsTheDecision(t *testing.T) {
 	if kept := api.require(api.asPerson(http.MethodGet, "/decisions/"+id, ""), http.StatusOK); kept.read("request") != nil {
 		t.Fatalf("the request is still there: %s", kept.raw)
 	}
+	conn := connect(t, appURL, api.tenant.ID)
+	if left := queryInt(t, conn, `SELECT count(*) FROM decision_reservations WHERE decision_id = $1`, id); left != 0 {
+		t.Fatalf("%d reservations of a decision that is over are still there", left)
+	}
+	api.require(api.settle(renewed, "confirm", `{"attempt":2}`), http.StatusOK)
+	api.requireCounter("account", 0, 20)
 }
 
 func TestTenantsDoNotSeeEachOther(t *testing.T) {

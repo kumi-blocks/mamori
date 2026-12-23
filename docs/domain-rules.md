@@ -42,6 +42,6 @@ same commit that changes the behavior.
 
 ## Data
 
-- The full request is deleted after 90 days (`MAMORI_REQUEST_RETENTION`). The decision stays.
+- The full request and the reservations of a decision are deleted after 90 days (`MAMORI_REQUEST_RETENTION`), once it is not open. The decision stays.
 - A counter is deleted 40 days after its period started, once nothing is reserved in it.
 - No event has the accounts, the initiator or the metadata of a request. `mamori.decision.v1` has only `deny` and `review`.

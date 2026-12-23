@@ -69,9 +69,17 @@ ORDER BY expires_at LIMIT 1 FOR UPDATE SKIP LOCKED`
 
 	selectOldestLapsed = `SELECT min(expires_at) FROM decisions WHERE status IN ('reserved', 'in_review') AND expires_at <= $1`
 
-	deleteRequests = `DELETE FROM decision_requests WHERE decision_id IN (
-    SELECT decision_id FROM decision_requests WHERE created_at < $1 ORDER BY created_at LIMIT $2 FOR UPDATE SKIP LOCKED
-)`
+	// A repeated key opens a new attempt under the date of the first request, so age alone does not tell that the
+	// reservations are over: deleting the ones of an open decision would leave its counters taken forever.
+	deleteRequests = `WITH old AS (
+    SELECT q.tenant_id, q.decision_id
+    FROM decision_requests q JOIN decisions d ON d.tenant_id = q.tenant_id AND d.id = q.decision_id
+    WHERE q.created_at < $1 AND d.status NOT IN ('reserved', 'in_review')
+    ORDER BY q.created_at LIMIT $2 FOR UPDATE SKIP LOCKED
+), returned AS (
+    DELETE FROM decision_reservations r USING old WHERE r.tenant_id = old.tenant_id AND r.decision_id = old.decision_id
+)
+DELETE FROM decision_requests q USING old WHERE q.tenant_id = old.tenant_id AND q.decision_id = old.decision_id`
 )
 
 // Open reads everything a request starts from in one round trip. The lock is a statement of its own before the read, so

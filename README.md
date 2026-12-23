@@ -60,7 +60,7 @@ Nenhum evento leva contas, metadados ou quem iniciou a transação.
 | `MAMORI_JOBS_DATABASE_URL` | | Papel dos workers, diferente do da API |
 | `DATABASE_SCHEMA` | `mamori` | Base do schema, `<base>_mamori` |
 | `MAMORI_WORKERS` | `relay,expiry,cleanup` | Workers que este processo roda |
-| `MAMORI_REQUEST_RETENTION` | `2160h` | Por quanto tempo o pedido completo de uma decisão é guardado |
+| `MAMORI_REQUEST_RETENTION` | `2160h` | Por quanto tempo o pedido completo de uma decisão e as reservas dela são guardados |
 | `MAMORI_EXPIRY_INTERVAL` | `5s` | Intervalo entre duas buscas por reservas vencidas |
 | `MAMORI_EXPIRY_BATCH` | `500` | Máximo de decisões que um tenant vence por busca |
 | `MAMORI_COMPILED_POLICIES` | `1000` | Versões de política compiladas que cada instância mantém |
