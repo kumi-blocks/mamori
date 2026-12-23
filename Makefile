@@ -22,7 +22,7 @@ DEV_LICENSE := $(KUMI_LICENSE_DIR)/license.jwt
 LICENSE_CLI_DIR ?= ../tools/kumi-license
 LICENSE_CLI := bin/kumi-license
 
-.PHONY: build build-dev openapi dev-license test test-integration lint run migrate migrate-status migrate-lint
+.PHONY: build build-dev openapi dev-license test test-integration test-load lint run migrate migrate-status migrate-lint
 
 build:
 	go build -ldflags "-X main.version=$(VERSION)" -o bin/core-mamori ./cmd/core-mamori
@@ -37,14 +37,19 @@ openapi:
 test:
 	go test -race -count=1 -cover ./...
 
-test-integration: export DOCKER_HOST ?= $(shell docker context inspect --format '{{.Endpoints.docker.Host}}')
+test-integration test-load: export DOCKER_HOST ?= $(shell docker context inspect --format '{{.Endpoints.docker.Host}}')
 test-integration:
 	go test -tags integration -race -count=1 -timeout 10m ./tests/integration/...
 
+# LOAD_NETWORK picks one of the round trips of TestLoad: 0s or 1ms.
+LOAD_NETWORK ?= .
+test-load:
+	go test -tags integration,load -count=1 -timeout 20m -run '^TestLoad$$/$(LOAD_NETWORK)' -v ./tests/integration/...
+
 lint: migrate-lint api-lint
 	test -z "$$(gofmt -l .)" || (gofmt -l . && exit 1)
-	go vet -tags integration ./...
-	golangci-lint run --build-tags integration ./...
+	go vet -tags integration,load ./...
+	golangci-lint run --build-tags integration,load ./...
 
 run migrate migrate-status: export KUMI_ENV ?= local
 run migrate migrate-status: export KUMI_CONFIG_DIR := $(KUMI_CONFIG_DIR)

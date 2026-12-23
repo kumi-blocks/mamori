@@ -1,0 +1,31 @@
+name: load
+
+# Measures the decision path. The numbers are of a shared runner, where Postgres and the load generator split the same
+# cores: compare runs with each other, not with production.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GOWORK: "off"
+
+jobs:
+  load:
+    name: Load with a network of ${{ matrix.network }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        network: [0s, 1ms]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+      - run: make test-load LOAD_NETWORK=${{ matrix.network }}

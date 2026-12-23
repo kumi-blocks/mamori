@@ -9,6 +9,7 @@ must name something an agent would get wrong without it.
 - Build: `make build` (`bin/core-mamori`). `make build-dev` adds `-tags kumi_dev`, the only build that trusts dev license keys.
 - Unit tests: `make test`. One test: `go test ./internal/decision/... -run TestName -count=1`.
 - Integration: `make test-integration` (Testcontainers with Postgres; needs Docker; `-tags integration`).
+- Load: `make test-load` (tags `integration,load`; the `load` workflow runs it by hand). It turns `fsync` on, which Testcontainers turns off: a number measured without it is wrong.
 - Lint: `make lint` runs gofmt, `go vet`, golangci-lint, `migrate-lint` (Squawk) and `api-lint` (vacuum).
 - Contract: `make openapi` rewrites `api/openapi/mamori.v1.yaml` and the access matrix `api/openapi/mamori.v1.access.csv` from the code. Commit the diff.
 - Run locally: `make run` with `KUMI_DEV_HOST` set. It issues the dev license with `make dev-license`, which needs `tools` and `libs` cloned next to this repo.

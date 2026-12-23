@@ -45,12 +45,17 @@ type instance struct {
 
 func newInstance(t *testing.T, tenant tenancy.Tenant, at *clock.Fake) instance {
 	t.Helper()
+	return instance{t: t, router: newRouter(t, openDB(t, appURL), at), clock: at, tenant: tenant}
+}
+
+func newRouter(t *testing.T, db *pgstore.DB, at clock.Clock) http.Handler {
+	t.Helper()
 	spec, err := bootstrap.ExportSpec()
 	if err != nil {
 		t.Fatal(err)
 	}
 	logger := slog.New(slog.DiscardHandler)
-	routes, err := bootstrap.ListRoutes(openDB(t, appURL), bootstrap.RouteOptions{
+	routes, err := bootstrap.ListRoutes(db, bootstrap.RouteOptions{
 		License: activeLicense{}, CompiledPolicies: 10, Clock: at, Logger: logger,
 	})
 	if err != nil {
@@ -73,7 +78,7 @@ func newInstance(t *testing.T, tenant tenancy.Tenant, at *clock.Fake) instance {
 			t.Errorf("codes the contract does not declare: %v %v", undeclared, findErr)
 		}
 	})
-	return instance{t: t, router: recorder.Wrap(router), clock: at, tenant: tenant}
+	return recorder.Wrap(router)
 }
 
 func newTenantInstance(t *testing.T) instance {

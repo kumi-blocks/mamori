@@ -13,6 +13,7 @@ import (
 	"github.com/kumi-blocks/libs/kumi-testkit/go"
 	"github.com/kumi-blocks/libs/kumi-testkit/go/pgtest"
 	"github.com/kumi-blocks/libs/kumi-testkit/go/tenanttest"
+	"github.com/testcontainers/testcontainers-go"
 
 	"github.com/kumi-blocks/mamori/internal/platform/migrate"
 	"github.com/kumi-blocks/mamori/migrations"
@@ -28,6 +29,8 @@ var (
 	appURL   string
 	jobsURL  string
 	adminURL string
+	// serverOptions changes the Postgres of the suite, which testcontainers starts without fsync.
+	serverOptions []testcontainers.ContainerCustomizer
 	// tenants contracted mamori alone: nothing here has a ledger.
 	tenants = tenanttest.NewFixture("mamori", 0)
 )
@@ -37,7 +40,7 @@ func TestMain(m *testing.M) {
 }
 
 func setUp(ctx context.Context, teardown *testkit.Teardown) error {
-	server, err := pgtest.Start(ctx)
+	server, err := pgtest.Start(ctx, serverOptions...)
 	if server != nil {
 		teardown.Add(server.Terminate)
 	}
