@@ -130,7 +130,7 @@ func (c *Commands) evaluate(ctx context.Context, decision domain.Decision, reque
 		}
 	}
 	before := decision
-	decision.Decide(inForce, assessment.Verdict, assessment.Findings, request.ExpiresIn, now)
+	decision.Decide(inForce, assessment, request.ExpiresIn, now)
 	results, err := save(ctx, decision, request, hold)
 	if err != nil {
 		return DecideOutput{}, err
@@ -142,7 +142,7 @@ func (c *Commands) evaluate(ctx context.Context, decision domain.Decision, reque
 	if len(exceeded) > 0 {
 		addExceeded(&assessment, exceeded)
 		decision = before
-		decision.Decide(inForce, assessment.Verdict, assessment.Findings, request.ExpiresIn, now)
+		decision.Decide(inForce, assessment, request.ExpiresIn, now)
 		if err = c.store.ReviseAttempt(ctx, decision, accepted); err != nil {
 			return DecideOutput{}, err
 		}

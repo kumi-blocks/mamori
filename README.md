@@ -24,6 +24,8 @@ O Mamori é um produto por si só: funciona com qualquer ledger ou gateway. Ele 
 3. O seu app chama `POST /mamori/v1/decisions` com `Idempotency-Key` antes de cada transação e obedece a um campo só, `outcome`.
 4. Depois de um `allow`, ele confirma (`/confirm`) ou libera (`/release`). Sem nenhum dos dois, a reserva volta ao limite em 15 minutos, ou no prazo que o pedido escolheu.
 
+Um `review` espera uma pessoa, que aprova ou recusa com um motivo. O prazo é de cada política, 24 horas por padrão. O app sabe da resposta pelo evento `mamori.review.v1` ou perguntando o resultado da decisão, e só segue quando o `outcome` for `allow`.
+
 Os limites são por valor ou por quantidade; por transação, dia, semana ou mês; no fuso que você escolher, com janela de horário opcional; para cada conta, grupo ou para o contexto inteiro. Duas decisões simultâneas não passam juntas de um teto.
 
 As regras completas de comportamento estão em [docs/domain-rules.md](docs/domain-rules.md).
@@ -36,7 +38,8 @@ As regras completas de comportamento estão em [docs/domain-rules.md](docs/domai
 | `GET /policies`, `/policies/{policy_id}`, `/policies/{policy_id}/versions`, `/policies/{policy_id}/versions/{version}` e `GET /contexts` | `mamori:policies:read` |
 | `POST /policies/{policy_id}/publish`, `/policies/{policy_id}/revert` e `PUT /contexts/{context}` | `mamori:policies:publish` |
 | `POST /decisions`, `/decisions/{decision_id}/confirm`, `/decisions/{decision_id}/release`, `GET /decisions/{decision_id}/outcome` e `POST /evaluations` | `mamori:decisions:write` |
-| `GET /decisions` e `/decisions/{decision_id}` | `mamori:decisions:read` |
+| `GET /decisions`, `/decisions/{decision_id}` e `GET /reviews` | `mamori:decisions:read` |
+| `POST /reviews/{decision_id}/approve` e `/reviews/{decision_id}/refuse` | `mamori:reviews:write` |
 
 Todas ficam em `/mamori/v1`. Quem pode chamar cada uma está em `api/openapi/mamori.v1.access.csv`, e o contrato, em `api/openapi/mamori.v1.yaml`. O Swagger UI fica em `/mamori/v1/docs` (`API_DOCS_MODE`: `protected` exige token, `public`, `off`).
 
@@ -47,8 +50,9 @@ O contrato sai do código: `make openapi` regrava os dois arquivos.
 | Tópico | Quando |
 |---|---|
 | `mamori.decision.v1` | Uma decisão saiu `deny` ou `review` |
+| `mamori.review.v1` | Uma revisão foi aprovada, recusada ou venceu |
 | `mamori.policy.v1` | Uma versão foi publicada, por publicação ou reversão |
-| `mamori.audit.v1` | Publicação, reversão, mudança de contexto e recusa, para a trilha de auditoria |
+| `mamori.audit.v1` | Publicação, reversão, mudança de contexto, recusa e resposta de uma revisão, para a trilha de auditoria |
 
 Nenhum evento leva contas, metadados ou quem iniciou a transação.
 

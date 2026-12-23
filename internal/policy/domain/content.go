@@ -62,6 +62,17 @@ const (
 type Content struct {
 	Rules  []Rule  `json:"rules"`
 	Limits []Limit `json:"limits"`
+	// ReviewWindow is how long a review waits for a person before it expires. Zero is DefaultReviewWindow.
+	ReviewWindow time.Duration `json:"review_window,omitempty"`
+}
+
+const DefaultReviewWindow = 24 * time.Hour
+
+func (c Content) ReadReviewWindow() time.Duration {
+	if c.ReviewWindow == 0 {
+		return DefaultReviewWindow
+	}
+	return c.ReviewWindow
 }
 
 // Rule applies to every asset, or to Asset alone. A rule that reads the amount must name its asset: 1000 means nothing

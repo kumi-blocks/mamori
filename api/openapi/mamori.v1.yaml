@@ -144,6 +144,13 @@ components:
           maxLength: 255
           minLength: 1
           type: string
+        review_expires_in:
+          default: 86400
+          description: Seconds a person has to answer a `review`. After that it expires, and the transaction does not go on.
+          format: int64
+          maximum: 2678400
+          minimum: 300
+          type: integer
         rules:
           items:
             $ref: "#/components/schemas/RuleBody"
@@ -269,7 +276,7 @@ components:
         operation:
           type: string
         outcome:
-          description: What was answered
+          description: "What the caller was told: after a review, what the person answered"
           enum:
             - allow
             - review
@@ -280,8 +287,11 @@ components:
         request:
           $ref: "#/components/schemas/DecisionRequest"
           description: What was asked. Absent after its retention, 90 days by default.
+        review:
+          $ref: "#/components/schemas/Review"
+          description: What a person answered to the current attempt
         settled_at:
-          description: When it was confirmed, released or expired
+          description: When it was confirmed, released or expired, or refused by a person
           format: date-time
           type: string
         status:
@@ -379,7 +389,7 @@ components:
         operation:
           type: string
         outcome:
-          description: What was answered
+          description: "What the caller was told: after a review, what the person answered"
           enum:
             - allow
             - review
@@ -388,7 +398,7 @@ components:
         policy:
           $ref: "#/components/schemas/PolicyRef"
         settled_at:
-          description: When it was confirmed, released or expired
+          description: When it was confirmed, released or expired, or refused by a person
           format: date-time
           type: string
         status:
@@ -636,6 +646,10 @@ components:
           description: The version in force. Absent when the policy was never published.
           format: int64
           type: integer
+        review_expires_in:
+          description: Seconds a person has to answer a `review`
+          format: int64
+          type: integer
         revision:
           description: Goes up on each change of the draft
           format: int64
@@ -651,6 +665,7 @@ components:
       required:
         - rules
         - limits
+        - review_expires_in
         - id
         - name
         - revision
@@ -732,6 +747,10 @@ components:
           description: The earlier version this one repeats
           format: int64
           type: integer
+        review_expires_in:
+          description: Seconds a person has to answer a `review`
+          format: int64
+          type: integer
         rules:
           items:
             $ref: "#/components/schemas/RuleBody"
@@ -743,6 +762,7 @@ components:
         - policy_id
         - rules
         - limits
+        - review_expires_in
         - version
         - published_by
         - published_at
@@ -856,6 +876,142 @@ components:
         - version
         - published_version
       type: object
+    Review:
+      additionalProperties: false
+      properties:
+        reason:
+          type: string
+        resolution:
+          enum:
+            - approved
+            - refused
+          type: string
+        reviewed_at:
+          format: date-time
+          type: string
+        reviewed_by:
+          description: Id of the person
+          type: string
+      required:
+        - resolution
+        - reason
+        - reviewed_by
+        - reviewed_at
+      type: object
+    ReviewRequest:
+      additionalProperties: false
+      properties:
+        attempt:
+          description: The `attempt` of the decision you read
+          format: int64
+          minimum: 1
+          type: integer
+        reason:
+          description: Why. It stays with the decision and goes to the audit trail.
+          maxLength: 500
+          minLength: 1
+          type: string
+      required:
+        - attempt
+        - reason
+      type: object
+    ReviewedDecision:
+      additionalProperties: false
+      properties:
+        amount:
+          type: string
+        asset:
+          type: string
+        attempt:
+          format: int64
+          type: integer
+        client_id:
+          description: The app that asked
+          type: string
+        confirmed_amount:
+          type: string
+        context:
+          type: string
+        created_at:
+          format: date-time
+          type: string
+        decided_at:
+          description: When the current attempt was evaluated
+          format: date-time
+          type: string
+        expires_at:
+          format: date-time
+          type: string
+        findings:
+          items:
+            $ref: "#/components/schemas/Finding"
+          type: array
+        id:
+          format: uuid
+          type: string
+        idempotency_key:
+          type: string
+        late:
+          type: boolean
+        mode:
+          enum:
+            - "off"
+            - advisory
+            - enforce
+          type: string
+        operation:
+          type: string
+        outcome:
+          description: "What the caller was told: after a review, what the person answered"
+          enum:
+            - allow
+            - review
+            - deny
+          type: string
+        policy:
+          $ref: "#/components/schemas/PolicyRef"
+        review:
+          $ref: "#/components/schemas/Review"
+        settled_at:
+          description: When it was confirmed, released or expired, or refused by a person
+          format: date-time
+          type: string
+        status:
+          enum:
+            - reserved
+            - in_review
+            - denied
+            - confirmed
+            - released
+            - expired
+          type: string
+        verdict:
+          description: What the policy said
+          enum:
+            - allow
+            - review
+            - deny
+          type: string
+      required:
+        - review
+        - id
+        - context
+        - operation
+        - asset
+        - amount
+        - status
+        - attempt
+        - outcome
+        - verdict
+        - mode
+        - policy
+        - findings
+        - client_id
+        - idempotency_key
+        - late
+        - created_at
+        - decided_at
+      type: object
     RuleBody:
       additionalProperties: false
       properties:
@@ -940,6 +1096,13 @@ components:
             $ref: "#/components/schemas/LimitBody"
           maxItems: 50
           type: array
+        review_expires_in:
+          default: 86400
+          description: Seconds a person has to answer a `review`. After that it expires, and the transaction does not go on.
+          format: int64
+          maximum: 2678400
+          minimum: 300
+          type: integer
         revision:
           description: The `revision` of the draft you read
           format: int64
@@ -1005,7 +1168,14 @@ info:
     enforce it.
 
     A rule that reads a field the request does not have is `inconclusive` and gives `review`:
-    silence never becomes an `allow`. A `review` reserves nothing, and expires after 24 hours.
+    silence never becomes an `allow`.
+
+    ## Reviews
+    A `review` reserves nothing and waits for a person until `expires_at`, by the
+    `review_expires_in` of the policy. `listReviews` is the queue. `approveReview` turns the
+    `outcome` into `allow` and reserves the limits; `refuseReview` and the deadline end it. Your
+    app learns by the events `mamori.review.approved.v1`, `mamori.review.refused.v1` and
+    `mamori.review.expired.v1`, or by `getDecisionOutcome`. Go on only when `outcome` is `allow`.
 
     ## Amounts and time
     Amounts are strings with a positive 64-bit integer in the minor unit of the asset: `"15000"`
@@ -1026,8 +1196,9 @@ info:
     - `money` (`mamori:decisions:write`): only an app, with a DPoP-bound token (RFC 9449).
     - `fresh_mfa` (`mamori:policies:publish`): only a person who signed in with a second factor in
       the last 10 minutes.
-    - `step_up` (`mamori:policies:write`): a token issued to a person proves the second factor,
-      unless the tenant made it optional. An app's token passes.
+    - `step_up` (`mamori:policies:write`, `mamori:reviews:write`): a token issued to a person
+      proves the second factor, unless the tenant made it optional. An app's token passes, and
+      `mamori:reviews:write` takes no app.
 
     ## Errors
     Errors are `application/problem+json` (RFC 9457) with a stable `code`. Each operation lists
@@ -1822,6 +1993,9 @@ paths:
 
         After an `allow`, call confirmDecision when the transaction happened or releaseDecision when it did not. Without
         either, the reservation returns to the limits at `expires_at`. A `deny` or a `review` reserves nothing.
+
+        A `review` waits for a person until `expires_at`. The answer comes in the event `mamori.review.approved.v1` or
+        `mamori.review.refused.v1`, and getDecisionOutcome has it too: do not go on before its `outcome` is `allow`.
 
         Repeating the request with the same `Idempotency-Key`:
 
@@ -3835,6 +4009,7 @@ paths:
                           from: "20:00"
                           to: "06:00"
                     name: Pix out
+                    review_expires_in: 86400
                     revision: 1
                     rules:
                       - code: blocked_destination
@@ -4128,6 +4303,7 @@ paths:
                           from: "20:00"
                           to: "06:00"
                     name: Pix out
+                    review_expires_in: 86400
                     revision: 1
                     rules:
                       - code: blocked_destination
@@ -4696,6 +4872,7 @@ paths:
                     policy_id: 01993f1a-7b20-7c10-8a5e-1f6a2b3c4d01
                     published_at: "2026-12-22T19:02:10.120Z"
                     published_by: 01993f1a-7b20-7c10-8a5e-1f6a2b3c4d99
+                    review_expires_in: 86400
                     rules:
                       - code: blocked_destination
                         effect: deny
@@ -5762,6 +5939,889 @@ paths:
         - KUMI-0015
         - KUMI-0016
       x-kumi-surface: query
+  /mamori/v1/reviews:
+    get:
+      description: |-
+        From the oldest to the newest. A review past its `expires_at` is not here: nobody can answer it anymore.
+        getDecision answers what was asked in each one.
+      operationId: listReviews
+      parameters:
+        - explode: false
+          in: query
+          name: limit
+          schema:
+            default: 50
+            format: int32
+            maximum: 200
+            minimum: 1
+            type: integer
+        - description: Opaque value of `page.next_cursor`. Only valid with the same filters.
+          explode: false
+          in: query
+          name: cursor
+          schema:
+            description: Opaque value of `page.next_cursor`. Only valid with the same filters.
+            type: string
+        - explode: false
+          in: query
+          name: context
+          schema:
+            pattern: ^[a-z0-9][a-z0-9_.:-]{0,127}$
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DecisionPage"
+          description: A page of decisions in review
+          headers:
+            RateLimit:
+              description: Remaining requests and seconds to the reset of the tenant's quota (IETF RateLimit header fields draft).
+              schema:
+                type: string
+            RateLimit-Policy:
+              description: The tenant's quota (IETF RateLimit header fields draft).
+              schema:
+                type: string
+        "400":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0001:
+                  summary: Validation failed
+                  value:
+                    code: KUMI-0001
+                    status: 400
+                    title: Validation failed
+                    type: https://kumi.dev/errors/KUMI-0001
+                KUMI-0011:
+                  summary: Invalid cursor
+                  value:
+                    code: KUMI-0011
+                    status: 400
+                    title: Invalid cursor
+                    type: https://kumi.dev/errors/KUMI-0011
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0001
+                          - KUMI-0011
+                        type: string
+                    type: object
+          description: Bad Request
+        "401":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0002:
+                  summary: Unauthenticated
+                  value:
+                    code: KUMI-0002
+                    status: 401
+                    title: Unauthenticated
+                    type: https://kumi.dev/errors/KUMI-0002
+                KUMI-0013:
+                  summary: Tenant not resolved
+                  value:
+                    code: KUMI-0013
+                    status: 401
+                    title: Tenant not resolved
+                    type: https://kumi.dev/errors/KUMI-0013
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0002
+                          - KUMI-0013
+                        type: string
+                    type: object
+          description: Unauthorized
+        "403":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0003:
+                  summary: Module not contracted
+                  value:
+                    code: KUMI-0003
+                    status: 403
+                    title: Module not contracted
+                    type: https://kumi.dev/errors/KUMI-0003
+                KUMI-0004:
+                  summary: Insufficient scope
+                  value:
+                    code: KUMI-0004
+                    status: 403
+                    title: Insufficient scope
+                    type: https://kumi.dev/errors/KUMI-0004
+                KUMI-0016:
+                  summary: Usage limit reached
+                  value:
+                    code: KUMI-0016
+                    status: 403
+                    title: Usage limit reached
+                    type: https://kumi.dev/errors/KUMI-0016
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0003
+                          - KUMI-0004
+                          - KUMI-0016
+                        type: string
+                    type: object
+          description: Forbidden
+        "429":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0012:
+                  summary: Quota exceeded
+                  value:
+                    code: KUMI-0012
+                    status: 429
+                    title: Quota exceeded
+                    type: https://kumi.dev/errors/KUMI-0012
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0012
+                        type: string
+                    type: object
+          description: Too Many Requests
+          headers:
+            RateLimit:
+              description: Remaining requests and seconds to the reset of the tenant's quota (IETF RateLimit header fields draft).
+              schema:
+                type: string
+            RateLimit-Policy:
+              description: The tenant's quota (IETF RateLimit header fields draft).
+              schema:
+                type: string
+            Retry-After:
+              description: Seconds to wait before retrying.
+              schema:
+                type: integer
+        "500":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0014:
+                  summary: Internal error
+                  value:
+                    code: KUMI-0014
+                    status: 500
+                    title: Internal error
+                    type: https://kumi.dev/errors/KUMI-0014
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0014
+                        type: string
+                    type: object
+          description: Internal Server Error
+        "503":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0015:
+                  summary: Service unavailable
+                  value:
+                    code: KUMI-0015
+                    status: 503
+                    title: Service unavailable
+                    type: https://kumi.dev/errors/KUMI-0015
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0015
+                        type: string
+                    type: object
+          description: Service Unavailable
+      security:
+        - bearerAuth:
+            - mamori:decisions:read
+      summary: List the decisions that wait for a person
+      tags:
+        - reviews
+      x-kumi-error-codes:
+        - KUMI-0001
+        - KUMI-0002
+        - KUMI-0003
+        - KUMI-0004
+        - KUMI-0011
+        - KUMI-0012
+        - KUMI-0013
+        - KUMI-0014
+        - KUMI-0015
+        - KUMI-0016
+      x-kumi-surface: query
+  /mamori/v1/reviews/{decision_id}/approve:
+    post:
+      description: |-
+        The `outcome` of the decision becomes `allow` and its limits are reserved, in the period the decision was made in,
+        for the `expires_in` of the request and at least 24 hours. The app that asked then confirms or releases it.
+
+        An approval goes past the ceiling of a limit whose `on_exceed` is `review`, and never past one that is `deny`: when
+        other transactions used that limit in the meantime, the answer is `409` `MAMORI-0011` and the review stays open.
+
+        Who started the transaction does not approve it (`403` `MAMORI-0012`), when the request has the `initiator` with the
+        id of the person in the access token. Approving twice gives the same answer. A review that expired or that
+        somebody else answered is `409` `MAMORI-0009`.
+      operationId: approveReview
+      parameters:
+        - in: path
+          name: decision_id
+          required: true
+          schema:
+            format: uuid
+            type: string
+      requestBody:
+        content:
+          application/json:
+            examples:
+              main:
+                value:
+                  attempt: 1
+                  reason: The customer confirmed the transfer by phone
+            schema:
+              $ref: "#/components/schemas/ReviewRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              examples:
+                main:
+                  value:
+                    amount: "150000"
+                    asset: BRL
+                    attempt: 1
+                    client_id: 01993f1a-7b20-7c10-8a5e-1f6a2b3c4d00.payments
+                    context: pix-out
+                    created_at: "2026-12-23T04:10:00.000Z"
+                    decided_at: "2026-12-23T04:10:00.000Z"
+                    expires_at: "2026-12-24T12:30:00.000Z"
+                    findings:
+                      - code: large_at_night
+                        effect: review
+                        kind: rule
+                        reason: matched
+                    id: 01993f1a-7b20-7c10-8a5e-1f6a2b3c4d04
+                    idempotency_key: 01993f1a-7b20-7c10-8a5e-1f6a2b3c4d10
+                    late: false
+                    mode: enforce
+                    operation: transfer
+                    outcome: allow
+                    policy:
+                      id: 01993f1a-7b20-7c10-8a5e-1f6a2b3c4d01
+                      version: 1
+                    review:
+                      reason: The customer confirmed the transfer by phone
+                      resolution: approved
+                      reviewed_at: "2026-12-23T12:30:00.000Z"
+                      reviewed_by: 01993f1a-7b20-7c10-8a5e-1f6a2b3c4d99
+                    status: reserved
+                    verdict: review
+              schema:
+                $ref: "#/components/schemas/ReviewedDecision"
+          description: The decision, reserved
+          headers:
+            RateLimit:
+              description: Remaining requests and seconds to the reset of the tenant's quota (IETF RateLimit header fields draft).
+              schema:
+                type: string
+            RateLimit-Policy:
+              description: The tenant's quota (IETF RateLimit header fields draft).
+              schema:
+                type: string
+        "400":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0001:
+                  summary: Validation failed
+                  value:
+                    code: KUMI-0001
+                    status: 400
+                    title: Validation failed
+                    type: https://kumi.dev/errors/KUMI-0001
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0001
+                        type: string
+                    type: object
+          description: Bad Request
+        "401":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0002:
+                  summary: Unauthenticated
+                  value:
+                    code: KUMI-0002
+                    status: 401
+                    title: Unauthenticated
+                    type: https://kumi.dev/errors/KUMI-0002
+                KUMI-0013:
+                  summary: Tenant not resolved
+                  value:
+                    code: KUMI-0013
+                    status: 401
+                    title: Tenant not resolved
+                    type: https://kumi.dev/errors/KUMI-0013
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0002
+                          - KUMI-0013
+                        type: string
+                    type: object
+          description: Unauthorized
+          headers:
+            WWW-Authenticate:
+              description: "`error=\"insufficient_user_authentication\"` with `max_age=600` (RFC 9470) when a token issued to a person has no `mfa` in `amr` and the tenant does not make it optional: sign in again with the second factor. The scheme is `Bearer`, or `DPoP` for a request with a proof."
+              schema:
+                type: string
+        "403":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0003:
+                  summary: Module not contracted
+                  value:
+                    code: KUMI-0003
+                    status: 403
+                    title: Module not contracted
+                    type: https://kumi.dev/errors/KUMI-0003
+                KUMI-0004:
+                  summary: Insufficient scope
+                  value:
+                    code: KUMI-0004
+                    status: 403
+                    title: Insufficient scope
+                    type: https://kumi.dev/errors/KUMI-0004
+                KUMI-0016:
+                  summary: Usage limit reached
+                  value:
+                    code: KUMI-0016
+                    status: 403
+                    title: Usage limit reached
+                    type: https://kumi.dev/errors/KUMI-0016
+                MAMORI-0012:
+                  summary: Who started a transaction does not approve it
+                  value:
+                    code: MAMORI-0012
+                    status: 403
+                    title: Who started a transaction does not approve it
+                    type: https://kumi.dev/errors/MAMORI-0012
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0003
+                          - KUMI-0004
+                          - KUMI-0016
+                          - MAMORI-0012
+                        type: string
+                    type: object
+          description: Forbidden
+        "404":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0005:
+                  summary: Resource not found
+                  value:
+                    code: KUMI-0005
+                    status: 404
+                    title: Resource not found
+                    type: https://kumi.dev/errors/KUMI-0005
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0005
+                        type: string
+                    type: object
+          description: Not Found
+        "409":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0006:
+                  summary: Conflict
+                  value:
+                    code: KUMI-0006
+                    status: 409
+                    title: Conflict
+                    type: https://kumi.dev/errors/KUMI-0006
+                MAMORI-0008:
+                  summary: Another attempt is current
+                  value:
+                    code: MAMORI-0008
+                    status: 409
+                    title: Another attempt is current
+                    type: https://kumi.dev/errors/MAMORI-0008
+                MAMORI-0009:
+                  summary: Decision not open
+                  value:
+                    code: MAMORI-0009
+                    status: 409
+                    title: Decision not open
+                    type: https://kumi.dev/errors/MAMORI-0009
+                MAMORI-0011:
+                  summary: A limit that denies does not fit it anymore
+                  value:
+                    code: MAMORI-0011
+                    status: 409
+                    title: A limit that denies does not fit it anymore
+                    type: https://kumi.dev/errors/MAMORI-0011
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0006
+                          - MAMORI-0008
+                          - MAMORI-0009
+                          - MAMORI-0011
+                        type: string
+                    type: object
+          description: Conflict
+        "422":
+          content:
+            application/problem+json:
+              examples:
+                MAMORI-0010:
+                  summary: Amount overflow
+                  value:
+                    code: MAMORI-0010
+                    status: 422
+                    title: Amount overflow
+                    type: https://kumi.dev/errors/MAMORI-0010
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - MAMORI-0010
+                        type: string
+                    type: object
+          description: Unprocessable Entity
+        "429":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0012:
+                  summary: Quota exceeded
+                  value:
+                    code: KUMI-0012
+                    status: 429
+                    title: Quota exceeded
+                    type: https://kumi.dev/errors/KUMI-0012
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0012
+                        type: string
+                    type: object
+          description: Too Many Requests
+          headers:
+            RateLimit:
+              description: Remaining requests and seconds to the reset of the tenant's quota (IETF RateLimit header fields draft).
+              schema:
+                type: string
+            RateLimit-Policy:
+              description: The tenant's quota (IETF RateLimit header fields draft).
+              schema:
+                type: string
+            Retry-After:
+              description: Seconds to wait before retrying.
+              schema:
+                type: integer
+        "500":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0014:
+                  summary: Internal error
+                  value:
+                    code: KUMI-0014
+                    status: 500
+                    title: Internal error
+                    type: https://kumi.dev/errors/KUMI-0014
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0014
+                        type: string
+                    type: object
+          description: Internal Server Error
+        "503":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0015:
+                  summary: Service unavailable
+                  value:
+                    code: KUMI-0015
+                    status: 503
+                    title: Service unavailable
+                    type: https://kumi.dev/errors/KUMI-0015
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0015
+                        type: string
+                    type: object
+          description: Service Unavailable
+      security:
+        - bearerAuth:
+            - mamori:reviews:write
+      summary: Let a transaction in review go on
+      tags:
+        - reviews
+      x-kumi-error-codes:
+        - KUMI-0001
+        - KUMI-0002
+        - KUMI-0003
+        - KUMI-0004
+        - KUMI-0005
+        - KUMI-0006
+        - KUMI-0012
+        - KUMI-0013
+        - KUMI-0014
+        - KUMI-0015
+        - KUMI-0016
+        - MAMORI-0008
+        - MAMORI-0009
+        - MAMORI-0010
+        - MAMORI-0011
+        - MAMORI-0012
+      x-kumi-surface: write
+  /mamori/v1/reviews/{decision_id}/refuse:
+    post:
+      description: |-
+        The `outcome` of the decision becomes `deny`, for good: repeating the request with the same key gives the same
+        answer. Refusing twice gives the same answer. A review that expired or that somebody else answered is `409`
+        `MAMORI-0009`.
+      operationId: refuseReview
+      parameters:
+        - in: path
+          name: decision_id
+          required: true
+          schema:
+            format: uuid
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReviewRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReviewedDecision"
+          description: The decision, denied
+          headers:
+            RateLimit:
+              description: Remaining requests and seconds to the reset of the tenant's quota (IETF RateLimit header fields draft).
+              schema:
+                type: string
+            RateLimit-Policy:
+              description: The tenant's quota (IETF RateLimit header fields draft).
+              schema:
+                type: string
+        "400":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0001:
+                  summary: Validation failed
+                  value:
+                    code: KUMI-0001
+                    status: 400
+                    title: Validation failed
+                    type: https://kumi.dev/errors/KUMI-0001
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0001
+                        type: string
+                    type: object
+          description: Bad Request
+        "401":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0002:
+                  summary: Unauthenticated
+                  value:
+                    code: KUMI-0002
+                    status: 401
+                    title: Unauthenticated
+                    type: https://kumi.dev/errors/KUMI-0002
+                KUMI-0013:
+                  summary: Tenant not resolved
+                  value:
+                    code: KUMI-0013
+                    status: 401
+                    title: Tenant not resolved
+                    type: https://kumi.dev/errors/KUMI-0013
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0002
+                          - KUMI-0013
+                        type: string
+                    type: object
+          description: Unauthorized
+          headers:
+            WWW-Authenticate:
+              description: "`error=\"insufficient_user_authentication\"` with `max_age=600` (RFC 9470) when a token issued to a person has no `mfa` in `amr` and the tenant does not make it optional: sign in again with the second factor. The scheme is `Bearer`, or `DPoP` for a request with a proof."
+              schema:
+                type: string
+        "403":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0003:
+                  summary: Module not contracted
+                  value:
+                    code: KUMI-0003
+                    status: 403
+                    title: Module not contracted
+                    type: https://kumi.dev/errors/KUMI-0003
+                KUMI-0004:
+                  summary: Insufficient scope
+                  value:
+                    code: KUMI-0004
+                    status: 403
+                    title: Insufficient scope
+                    type: https://kumi.dev/errors/KUMI-0004
+                KUMI-0016:
+                  summary: Usage limit reached
+                  value:
+                    code: KUMI-0016
+                    status: 403
+                    title: Usage limit reached
+                    type: https://kumi.dev/errors/KUMI-0016
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0003
+                          - KUMI-0004
+                          - KUMI-0016
+                        type: string
+                    type: object
+          description: Forbidden
+        "404":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0005:
+                  summary: Resource not found
+                  value:
+                    code: KUMI-0005
+                    status: 404
+                    title: Resource not found
+                    type: https://kumi.dev/errors/KUMI-0005
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0005
+                        type: string
+                    type: object
+          description: Not Found
+        "409":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0006:
+                  summary: Conflict
+                  value:
+                    code: KUMI-0006
+                    status: 409
+                    title: Conflict
+                    type: https://kumi.dev/errors/KUMI-0006
+                MAMORI-0008:
+                  summary: Another attempt is current
+                  value:
+                    code: MAMORI-0008
+                    status: 409
+                    title: Another attempt is current
+                    type: https://kumi.dev/errors/MAMORI-0008
+                MAMORI-0009:
+                  summary: Decision not open
+                  value:
+                    code: MAMORI-0009
+                    status: 409
+                    title: Decision not open
+                    type: https://kumi.dev/errors/MAMORI-0009
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0006
+                          - MAMORI-0008
+                          - MAMORI-0009
+                        type: string
+                    type: object
+          description: Conflict
+        "429":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0012:
+                  summary: Quota exceeded
+                  value:
+                    code: KUMI-0012
+                    status: 429
+                    title: Quota exceeded
+                    type: https://kumi.dev/errors/KUMI-0012
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0012
+                        type: string
+                    type: object
+          description: Too Many Requests
+          headers:
+            RateLimit:
+              description: Remaining requests and seconds to the reset of the tenant's quota (IETF RateLimit header fields draft).
+              schema:
+                type: string
+            RateLimit-Policy:
+              description: The tenant's quota (IETF RateLimit header fields draft).
+              schema:
+                type: string
+            Retry-After:
+              description: Seconds to wait before retrying.
+              schema:
+                type: integer
+        "500":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0014:
+                  summary: Internal error
+                  value:
+                    code: KUMI-0014
+                    status: 500
+                    title: Internal error
+                    type: https://kumi.dev/errors/KUMI-0014
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0014
+                        type: string
+                    type: object
+          description: Internal Server Error
+        "503":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0015:
+                  summary: Service unavailable
+                  value:
+                    code: KUMI-0015
+                    status: 503
+                    title: Service unavailable
+                    type: https://kumi.dev/errors/KUMI-0015
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0015
+                        type: string
+                    type: object
+          description: Service Unavailable
+      security:
+        - bearerAuth:
+            - mamori:reviews:write
+      summary: Stop a transaction in review
+      tags:
+        - reviews
+      x-kumi-error-codes:
+        - KUMI-0001
+        - KUMI-0002
+        - KUMI-0003
+        - KUMI-0004
+        - KUMI-0005
+        - KUMI-0006
+        - KUMI-0012
+        - KUMI-0013
+        - KUMI-0014
+        - KUMI-0015
+        - KUMI-0016
+        - MAMORI-0008
+        - MAMORI-0009
+      x-kumi-surface: write
 servers:
   - description: Edge
     url: https://api.kumi.dev
@@ -5769,6 +6829,7 @@ tags:
   - name: policies
   - name: contexts
   - name: decisions
+  - name: reviews
 x-kumi-errors:
   - code: KUMI-0001
     name: validation_failed
@@ -5874,6 +6935,14 @@ x-kumi-errors:
     name: amount_overflow
     status: 422
     title: Amount overflow
+  - code: MAMORI-0011
+    name: limit_denies
+    status: 409
+    title: A limit that denies does not fit it anymore
+  - code: MAMORI-0012
+    name: self_approval
+    status: 403
+    title: Who started a transaction does not approve it
 x-kumi-scopes:
   module: mamori
   scopes:
@@ -5926,3 +6995,13 @@ x-kumi-scopes:
       tenant: own
       marks:
         - fresh_mfa
+    - name: mamori:reviews:write
+      description: Approve and refuse the transactions that wait for a review
+      label:
+        en: Reviews
+        pt: Revisões
+      callers:
+        - person
+      tenant: own
+      marks:
+        - step_up

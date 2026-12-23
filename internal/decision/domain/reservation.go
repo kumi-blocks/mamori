@@ -17,6 +17,8 @@ type Reservation struct {
 	Measure policyapi.Measure
 	Value   int64
 	Ceiling int64
+	// OnExceed is only known while the attempt is evaluated: it is not stored.
+	OnExceed policyapi.Effect
 }
 
 // ToReservations is in the order every transaction writes the counters: two decisions that share more than one never
@@ -26,6 +28,7 @@ func ToReservations(charges []policyapi.Charge) []Reservation {
 	for _, c := range charges {
 		out = append(out, Reservation{
 			Key: c.Key, Subject: c.Subject, Period: c.Period, Measure: c.Measure, Value: c.Value, Ceiling: c.Ceiling,
+			OnExceed: c.OnExceed,
 		})
 	}
 	SortReservations(out)

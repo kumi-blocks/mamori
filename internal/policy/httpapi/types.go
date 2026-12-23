@@ -38,15 +38,17 @@ type LimitBody struct {
 }
 
 type createPolicyRequest struct {
-	Name   string      `json:"name" doc:"Unique in the tenant. It does not change." minLength:"1" maxLength:"255"`
-	Rules  []RuleBody  `json:"rules" maxItems:"100"`
-	Limits []LimitBody `json:"limits" maxItems:"50"`
+	Name            string      `json:"name" doc:"Unique in the tenant. It does not change." minLength:"1" maxLength:"255"`
+	Rules           []RuleBody  `json:"rules" maxItems:"100"`
+	Limits          []LimitBody `json:"limits" maxItems:"50"`
+	ReviewExpiresIn int64       "json:\"review_expires_in,omitempty\" doc:\"Seconds a person has to answer a `review`. After that it expires, and the transaction does not go on.\" minimum:\"300\" maximum:\"2678400\" default:\"86400\""
 }
 
 type updateDraftRequest struct {
-	Revision int64       "json:\"revision\" doc:\"The `revision` of the draft you read\" minimum:\"1\""
-	Rules    []RuleBody  `json:"rules" maxItems:"100"`
-	Limits   []LimitBody `json:"limits" maxItems:"50"`
+	Revision        int64       "json:\"revision\" doc:\"The `revision` of the draft you read\" minimum:\"1\""
+	Rules           []RuleBody  `json:"rules" maxItems:"100"`
+	Limits          []LimitBody `json:"limits" maxItems:"50"`
+	ReviewExpiresIn int64       "json:\"review_expires_in,omitempty\" doc:\"Seconds a person has to answer a `review`. After that it expires, and the transaction does not go on.\" minimum:\"300\" maximum:\"2678400\" default:\"86400\""
 }
 
 type publishPolicyRequest struct {
@@ -75,8 +77,9 @@ type PolicySummary struct {
 
 type Policy struct {
 	PolicySummary
-	Rules  []RuleBody  `json:"rules" doc:"Rules of the draft"`
-	Limits []LimitBody `json:"limits" doc:"Limits of the draft"`
+	Rules           []RuleBody  `json:"rules" doc:"Rules of the draft"`
+	Limits          []LimitBody `json:"limits" doc:"Limits of the draft"`
+	ReviewExpiresIn int64       "json:\"review_expires_in\" doc:\"Seconds a person has to answer a `review`\""
 }
 
 type PolicyVersionSummary struct {
@@ -88,9 +91,10 @@ type PolicyVersionSummary struct {
 
 type PolicyVersion struct {
 	PolicyVersionSummary
-	PolicyID ids.UUID    `json:"policy_id" format:"uuid"`
-	Rules    []RuleBody  `json:"rules"`
-	Limits   []LimitBody `json:"limits"`
+	PolicyID        ids.UUID    `json:"policy_id" format:"uuid"`
+	Rules           []RuleBody  `json:"rules"`
+	Limits          []LimitBody `json:"limits"`
+	ReviewExpiresIn int64       "json:\"review_expires_in\" doc:\"Seconds a person has to answer a `review`\""
 }
 
 type Context struct {
@@ -116,9 +120,9 @@ type ContextPage struct {
 	Page httpkit.PageInfo `json:"page"`
 }
 
-func readContent(rules []RuleBody, limits []LimitBody) (domain.Content, error) {
+func readContent(rules []RuleBody, limits []LimitBody, reviewExpiresIn int64) (domain.Content, error) {
 	var problems httpkit.FieldErrors
-	out := domain.Content{Rules: make([]domain.Rule, 0, len(rules)), Limits: make([]domain.Limit, 0, len(limits))}
+	out := domain.Content{Rules: make([]domain.Rule, 0, len(rules)), Limits: make([]domain.Limit, 0, len(limits)), ReviewWindow: time.Duration(reviewExpiresIn) * time.Second}
 	for i, r := range rules {
 		problems.CheckText(fmt.Sprintf("body.rules[%d]", i), readOptional(r.Description), r.Expression)
 		out.Rules = append(out.Rules, domain.Rule{
@@ -181,9 +185,11 @@ func toPolicy(p domain.Policy) Policy {
 		PolicySummary: toPolicySummary(domain.PolicySummary{
 			ID: p.ID, Name: p.Name, Revision: p.Revision, Version: p.Version, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt,
 		}),
-		Rules: rules, Limits: limits,
+		Rules: rules, Limits: limits, ReviewExpiresIn: toSeconds(p.Draft.ReadReviewWindow()),
 	}
 }
+
+func toSeconds(d time.Duration) int64 { return int64(d / time.Second) }
 
 func toPolicySummary(p domain.PolicySummary) PolicySummary {
 	return PolicySummary{
@@ -198,7 +204,7 @@ func toVersion(v domain.Version) PolicyVersion {
 		PolicyVersionSummary: toVersionSummary(domain.VersionSummary{
 			Number: v.Number, RevertedFrom: v.RevertedFrom, PublishedBy: v.PublishedBy, PublishedAt: v.PublishedAt,
 		}),
-		PolicyID: v.PolicyID, Rules: rules, Limits: limits,
+		PolicyID: v.PolicyID, Rules: rules, Limits: limits, ReviewExpiresIn: toSeconds(v.Content.ReadReviewWindow()),
 	}
 }
 

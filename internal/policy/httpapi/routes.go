@@ -33,7 +33,7 @@ func (r *Routes) createPolicy(ctx context.Context, in *createPolicyInput) (*outp
 	if err := problems.ToError(); err != nil {
 		return nil, err
 	}
-	draft, err := readContent(in.Body.Rules, in.Body.Limits)
+	draft, err := readContent(in.Body.Rules, in.Body.Limits, in.Body.ReviewExpiresIn)
 	if err != nil {
 		return nil, err
 	}
@@ -45,7 +45,7 @@ func (r *Routes) createPolicy(ctx context.Context, in *createPolicyInput) (*outp
 }
 
 func (r *Routes) updatePolicyDraft(ctx context.Context, in *updatePolicyDraftInput) (*output[Policy], error) {
-	draft, err := readContent(in.Body.Rules, in.Body.Limits)
+	draft, err := readContent(in.Body.Rules, in.Body.Limits, in.Body.ReviewExpiresIn)
 	if err != nil {
 		return nil, err
 	}

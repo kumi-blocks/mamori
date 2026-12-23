@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/kumi-blocks/libs/kumi-core/go/errs"
@@ -32,9 +33,28 @@ func (s *Store) ListDecisions(ctx context.Context, filter domain.Filter, req pag
 			where += ` AND verdict <> 'allow'`
 		}
 	}
+	return s.collectDecisions(ctx, "list_decisions", selectDecision+where+` ORDER BY id DESC LIMIT @limit`, args)
+}
+
+// ListOpenReviews leaves out a review past its deadline, which nobody can answer, before the worker gets to it.
+func (s *Store) ListOpenReviews(ctx context.Context, contextName string, now time.Time, req page.Request) ([]domain.Decision, error) {
+	args := pgx.NamedArgs{"limit": req.FetchLimit(), "now": now}
+	where := `WHERE status = 'in_review' AND expires_at > @now`
+	if req.After != nil {
+		where += ` AND id > @after`
+		args["after"] = req.After.ID
+	}
+	if contextName != "" {
+		where += ` AND context = @context`
+		args["context"] = contextName
+	}
+	return s.collectDecisions(ctx, "list_open_reviews", selectDecision+where+` ORDER BY id LIMIT @limit`, args)
+}
+
+func (s *Store) collectDecisions(ctx context.Context, operation, sql string, args pgx.NamedArgs) ([]domain.Decision, error) {
 	var out []domain.Decision
-	err := s.Read(ctx, "list_decisions", func(ctx context.Context, tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, selectDecision+where+` ORDER BY id DESC LIMIT @limit`, args)
+	err := s.Read(ctx, operation, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, sql, args)
 		if err != nil {
 			return err
 		}
@@ -44,35 +64,42 @@ func (s *Store) ListDecisions(ctx context.Context, filter domain.Filter, req pag
 	return out, err
 }
 
-func (s *Store) FindDecision(ctx context.Context, id ids.UUID) (domain.Decision, *domain.Request, error) {
-	var (
-		decision domain.Decision
-		request  *domain.Request
-	)
+func (s *Store) FindDecision(ctx context.Context, id ids.UUID) (domain.Reviewed, error) {
+	var out domain.Reviewed
 	err := s.Read(ctx, "find_decision", func(ctx context.Context, tx pgx.Tx) error {
-		var encoded []byte
 		batch := &pgx.Batch{}
-		batch.Queue(selectDecision+`WHERE id = $1`, id).QueryRow(func(row pgx.Row) error {
-			var err error
-			decision, err = scanDecision(row)
-			return err
-		})
-		batch.Queue(`SELECT (SELECT request FROM decision_requests WHERE decision_id = $1)`, id).QueryRow(func(row pgx.Row) error {
-			return row.Scan(&encoded)
-		})
-		if err := tx.SendBatch(ctx, batch).Close(); err != nil {
+		queueReviewed(batch, id, `WHERE id = $1`, &out)
+		return tx.SendBatch(ctx, batch).Close()
+	})
+	return out, toNotFound(err)
+}
+
+func queueReviewed(batch *pgx.Batch, id ids.UUID, where string, out *domain.Reviewed) {
+	batch.Queue(selectDecision+where, id).QueryRow(func(row pgx.Row) error {
+		var err error
+		out.Decision, err = scanDecision(row)
+		return err
+	})
+	batch.Queue(selectRequest, id).QueryRow(func(row pgx.Row) error {
+		var encoded []byte
+		if err := row.Scan(&encoded); err != nil || encoded == nil {
 			return err
 		}
-		if encoded == nil {
-			return nil
-		}
-		request = &domain.Request{}
-		if err := json.Unmarshal(encoded, request); err != nil {
+		out.Request = &domain.Request{}
+		if err := json.Unmarshal(encoded, out.Request); err != nil {
 			return fmt.Errorf("decision: decode request of %s: %w", id, err)
 		}
 		return nil
 	})
-	return decision, request, toNotFound(err)
+	batch.Queue(selectReview, id).QueryRow(func(row pgx.Row) error {
+		var review domain.Review
+		err := row.Scan(&review.Resolution, &review.Reason, &review.ReviewedBy, &review.ReviewedAt)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		out.Review = &review
+		return err
+	})
 }
 
 func (s *Store) FindOwnDecision(ctx context.Context, id ids.UUID, clientID string) (domain.Decision, error) {

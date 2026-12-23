@@ -26,7 +26,7 @@ const (
 // repeated, and may get any answer. An expired one can also be confirmed late.
 var transitions = map[Status][]Status{
 	StatusReserved: {StatusConfirmed, StatusReleased, StatusExpired},
-	StatusInReview: {StatusExpired},
+	StatusInReview: {StatusReserved, StatusDenied, StatusExpired},
 	StatusExpired:  {StatusConfirmed, StatusReserved, StatusInReview, StatusDenied},
 	StatusReleased: {StatusReserved, StatusInReview, StatusDenied},
 }
@@ -85,9 +85,9 @@ func NewDecision(id ids.UUID, key Key, hash []byte, request Request, now time.Ti
 
 // Decide starts an attempt with what the policy in force said. In advisory mode the caller always proceeds, so the
 // outcome is allow and only the verdict tells the truth.
-func (d *Decision) Decide(inForce policyapi.InForce, verdict policyapi.Effect, findings []policyapi.Finding, reservation time.Duration, now time.Time) {
+func (d *Decision) Decide(inForce policyapi.InForce, assessment policyapi.Assessment, reservation time.Duration, now time.Time) {
 	d.PolicyID, d.PolicyVersion, d.Mode = inForce.PolicyID, inForce.Version, inForce.Mode
-	d.Verdict, d.Findings, d.Outcome = verdict, findings, verdict
+	d.Verdict, d.Findings, d.Outcome = assessment.Verdict, assessment.Findings, assessment.Verdict
 	if d.Mode != policyapi.ModeEnforce {
 		d.Outcome = policyapi.EffectAllow
 	}
@@ -98,7 +98,7 @@ func (d *Decision) Decide(inForce policyapi.InForce, verdict policyapi.Effect, f
 		d.Status = StatusDenied
 	case policyapi.EffectReview:
 		d.Status = StatusInReview
-		d.expireAt(now.Add(ReviewWindow))
+		d.expireAt(now.Add(assessment.ReviewWindow))
 	default:
 		d.Status = StatusReserved
 		d.expireAt(now.Add(reservation))
@@ -109,7 +109,7 @@ func (d *Decision) expireAt(at time.Time) { d.ExpiresAt = &at }
 
 // CanDecideAgain is true when the request holds nothing anymore, so repeating it needs a new answer.
 func (d Decision) CanDecideAgain() bool {
-	return d.Status.canBecome(StatusReserved)
+	return d.Status == StatusExpired || d.Status == StatusReleased
 }
 
 // IsLapsed is true from the deadline until the expiry worker gets to the decision.
@@ -203,6 +203,11 @@ func (d *Decision) Expire(now time.Time) Settlement {
 	}
 	d.settle(StatusExpired, now)
 	return SettleReserved
+}
+
+// IsReviewExpired is true when the attempt ended because nobody answered its review.
+func (d Decision) IsReviewExpired() bool {
+	return d.Status == StatusExpired && d.Outcome == policyapi.EffectReview
 }
 
 func (d *Decision) settle(status Status, now time.Time) {

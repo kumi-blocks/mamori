@@ -11,8 +11,9 @@ import (
 
 const (
 	DefaultReservation = 15 * time.Minute
-	// ReviewWindow is how long a decision waits for a person before it expires.
-	ReviewWindow = 24 * time.Hour
+	// MinApprovedReservation is how long an approval holds the limits at least. The caller is not waiting when a person
+	// approves: it learns later, by an event or by asking, and a lost approval would need another review.
+	MinApprovedReservation = 24 * time.Hour
 )
 
 // Party is one end of the transaction. An empty field did not come in the request.

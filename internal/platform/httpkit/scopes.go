@@ -22,6 +22,7 @@ const (
 	ScopePoliciesPublish auth.Permission = "mamori:policies:publish"
 	ScopeDecisionsRead   auth.Permission = "mamori:decisions:read"
 	ScopeDecisionsWrite  auth.Permission = "mamori:decisions:write"
+	ScopeReviewsWrite    auth.Permission = "mamori:reviews:write"
 )
 
 // PageLabel names the console page a scope serves, in both languages of the profile editor (ADR 32, 2.1).
@@ -40,6 +41,7 @@ var (
 var (
 	pagePolicies  = PageLabel{EN: "Policies", PT: "Políticas"}
 	pageDecisions = PageLabel{EN: "Decisions", PT: "Decisões"}
+	pageReviews   = PageLabel{EN: "Reviews", PT: "Revisões"}
 )
 
 // ScopeDeclaration is one scope of the contract. Kagi builds its catalog from it (ADR 32, 2.2) and gives the scope only to
@@ -79,6 +81,10 @@ var declaredScopes = ScopeBlock{Module: module, Scopes: []ScopeDeclaration{
 	{
 		Name: ScopePoliciesPublish, Label: pagePolicies, Callers: peopleOnly, Tenant: auth.ReachOwn,
 		Description: "Publish and revert policies, and choose the policy and mode of a context", Marks: []string{MarkFreshMFA},
+	},
+	{
+		Name: ScopeReviewsWrite, Label: pageReviews, Callers: peopleOnly, Tenant: auth.ReachOwn,
+		Description: "Approve and refuse the transactions that wait for a review", Marks: []string{MarkStepUp},
 	},
 }}
 

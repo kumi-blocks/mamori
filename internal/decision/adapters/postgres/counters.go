@@ -129,10 +129,7 @@ func queueReserve(batch *pgx.Batch, contextName string, hold domain.Hold, out []
 	sent := make([]domain.Reservation, 0, len(hold.Reservations))
 	bounds := make([]int64, 0, len(hold.Reservations))
 	for _, r := range hold.Reservations {
-		limit := int64(math.MaxInt64)
-		if hold.Bound == domain.BoundCeiling {
-			limit = r.Ceiling
-		}
+		limit := hold.ReadBound(r)
 		// A new counter goes in without the condition of the update, so one that is alone over the bound is never sent.
 		if r.Value <= limit {
 			sent = append(sent, r)

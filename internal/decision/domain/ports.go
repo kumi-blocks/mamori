@@ -2,6 +2,7 @@ package domain
 
 import (
 	"context"
+	"math"
 	"time"
 
 	"github.com/kumi-blocks/libs/kumi-core/go/ids"
@@ -36,12 +37,23 @@ const (
 	BoundCeiling Bound = iota
 	// BoundNone counts past the ceiling, as advisory mode does.
 	BoundNone
+	// BoundDenials counts past the ceiling of a limit that asks for review, which is what a person approves, and never past
+	// the one of a limit that denies.
+	BoundDenials
 )
 
 // Hold is what an attempt takes from the counters. The zero value takes nothing.
 type Hold struct {
 	Reservations []Reservation
 	Bound        Bound
+}
+
+// ReadBound is the most the counter of r may reach with it.
+func (h Hold) ReadBound(r Reservation) int64 {
+	if h.Bound == BoundCeiling || (h.Bound == BoundDenials && r.OnExceed == policyapi.EffectDeny) {
+		return r.Ceiling
+	}
+	return math.MaxInt64
 }
 
 // Store is the write side. Every method but RunInTx joins its transaction. A transaction locks the decision before the
@@ -56,6 +68,8 @@ type Store interface {
 
 	// LockDecision finds only a decision of clientID, with the reservations of its attempt.
 	LockDecision(ctx context.Context, id ids.UUID, clientID string) (Decision, []Reservation, error)
+	// LockReviewed finds a decision of any client.
+	LockReviewed(ctx context.Context, id ids.UUID) (Reviewed, error)
 	// LockNextLapsed skips the decisions another transaction holds and those in skip.
 	LockNextLapsed(ctx context.Context, now time.Time, skip []ids.UUID) (Decision, []Reservation, bool, error)
 
@@ -67,6 +81,9 @@ type Store interface {
 	// ReviseAttempt writes the answer the counters changed. When it is not an allow anymore, the attempt holds nothing:
 	// the reservations in accepted leave the counters.
 	ReviseAttempt(ctx context.Context, decision Decision, accepted []Reservation) error
+
+	// SaveReviewed writes the answer of a person and takes hold, as CreateDecision does.
+	SaveReviewed(ctx context.Context, reviewed Reviewed, hold Hold) ([]Reserved, error)
 
 	// ReadTotals answers the total of each counter, in the order of reservations.
 	ReadTotals(ctx context.Context, contextName string, reservations []Reservation) ([]int64, error)
@@ -85,6 +102,8 @@ type Store interface {
 
 	// RecordOutcome writes the event and the audit fact of a deny or a review.
 	RecordOutcome(ctx context.Context, decision Decision) error
+	// RecordReview writes the event of a review that ended, and the audit fact when a person ended it.
+	RecordReview(ctx context.Context, decision Decision, review *Review) error
 }
 
 // Filter narrows the list of decisions. An empty field does not filter.
@@ -95,7 +114,8 @@ type Filter struct {
 
 type Reader interface {
 	ListDecisions(ctx context.Context, filter Filter, req page.Request) ([]Decision, error)
-	// FindDecision answers a nil request when its retention is over.
-	FindDecision(ctx context.Context, id ids.UUID) (Decision, *Request, error)
+	// ListOpenReviews answers what waits for a person at now, from the oldest to the newest.
+	ListOpenReviews(ctx context.Context, contextName string, now time.Time, req page.Request) ([]Decision, error)
+	FindDecision(ctx context.Context, id ids.UUID) (Reviewed, error)
 	FindOwnDecision(ctx context.Context, id ids.UUID, clientID string) (Decision, error)
 }

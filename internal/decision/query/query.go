@@ -2,6 +2,7 @@ package query
 
 import (
 	"context"
+	"time"
 
 	"github.com/kumi-blocks/libs/kumi-core/go/ids"
 	"github.com/kumi-blocks/libs/kumi-core/go/page"
@@ -22,10 +23,20 @@ func (q *Queries) ListDecisions(ctx context.Context, filter domain.Filter, req p
 	if err != nil {
 		return page.Page[domain.Decision]{}, err
 	}
-	return page.Build(items, req, func(d domain.Decision) page.Cursor { return page.Cursor{ID: d.ID} }), nil
+	return page.Build(items, req, toCursor), nil
 }
 
-func (q *Queries) FindDecision(ctx context.Context, id ids.UUID) (domain.Decision, *domain.Request, error) {
+func (q *Queries) ListOpenReviews(ctx context.Context, contextName string, now time.Time, req page.Request) (page.Page[domain.Decision], error) {
+	items, err := q.reader.ListOpenReviews(ctx, contextName, now, req)
+	if err != nil {
+		return page.Page[domain.Decision]{}, err
+	}
+	return page.Build(items, req, toCursor), nil
+}
+
+func toCursor(d domain.Decision) page.Cursor { return page.Cursor{ID: d.ID} }
+
+func (q *Queries) FindDecision(ctx context.Context, id ids.UUID) (domain.Reviewed, error) {
 	return q.reader.FindDecision(ctx, id)
 }
 

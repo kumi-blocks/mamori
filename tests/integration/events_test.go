@@ -30,6 +30,7 @@ import (
 
 const (
 	decisionTopic = "mamori.decision.v1"
+	reviewTopic   = "mamori.review.v1"
 	policyTopic   = "mamori.policy.v1"
 	auditTopic    = "mamori.audit.v1"
 )
@@ -51,9 +52,15 @@ func TestTheRelayDeliversEachEventOnceWithoutWhatTheCallerSent(t *testing.T) {
 		return got.id()
 	}
 	denied := decide("denied", `,"risk":"high"`, "deny")
-	reviewed := decide("reviewed", "", "review")
+	approved, refused, forgotten := decide("approved", "", "review"), decide("refused", "", "review"), decide("forgotten", "", "review")
+	api.require(api.asPerson(http.MethodPost, "/reviews/"+approved+"/approve", `{"attempt":1,"reason":"known customer"}`), http.StatusOK)
+	api.require(api.asPerson(http.MethodPost, "/reviews/"+refused+"/refuse", `{"attempt":1,"reason":"known customer"}`), http.StatusOK)
 	decide("allowed", `,"risk":"low"`, "allow")
 	relayOutbox(t, api.tenant, verifier)
+	api.clock.Advance(24 * time.Hour)
+	if out, expireErr := newJobs(t, api.clock).ExpireLapsed(tenanttest.NewContext(api.tenant), 10); expireErr != nil || out.Expired == 0 {
+		t.Fatalf("expire = %+v, %v", out, expireErr)
+	}
 	deniedLater := decide("denied-later", `,"risk":"high"`, "deny")
 	relayOutbox(t, api.tenant, verifier)
 
@@ -65,7 +72,14 @@ func TestTheRelayDeliversEachEventOnceWithoutWhatTheCallerSent(t *testing.T) {
 		{name: decisionTopic, subject: "decision_id", fields: []string{"decision_id", "outcome", "policy_id"}, want: []string{
 			"mamori.decision.denied.v1 by app gateway: " + denied + " deny " + policyID,
 			"mamori.decision.denied.v1 by app gateway: " + deniedLater + " deny " + policyID,
-			"mamori.decision.review_opened.v1 by app gateway: " + reviewed + " review " + policyID,
+			"mamori.decision.review_opened.v1 by app gateway: " + approved + " review " + policyID,
+			"mamori.decision.review_opened.v1 by app gateway: " + refused + " review " + policyID,
+			"mamori.decision.review_opened.v1 by app gateway: " + forgotten + " review " + policyID,
+		}},
+		{name: reviewTopic, subject: "decision_id", fields: []string{"decision_id", "attempt", "amount"}, want: []string{
+			"mamori.review.approved.v1 by user ana: " + approved + " 1 10",
+			"mamori.review.refused.v1 by user ana: " + refused + " 1 10",
+			"mamori.review.expired.v1 by system mamori: " + forgotten + " 1 10",
 		}},
 		{name: policyTopic, subject: "policy_id", fields: []string{"policy_id", "version"}, want: []string{
 			"mamori.policy.published.v1 by user ana: " + policyID + " 1",
@@ -73,6 +87,8 @@ func TestTheRelayDeliversEachEventOnceWithoutWhatTheCallerSent(t *testing.T) {
 		{name: auditTopic, subject: "id", fields: []string{"action", "target_id"}, want: []string{
 			"mamori.audit.recorded.v1 by user ana: policy.publish " + policyID,
 			"mamori.audit.recorded.v1 by user ana: context.change pix",
+			"mamori.audit.recorded.v1 by user ana: review.approved " + approved,
+			"mamori.audit.recorded.v1 by user ana: review.refused " + refused,
 			"mamori.audit.recorded.v1 by app gateway: decision.deny " + denied,
 			"mamori.audit.recorded.v1 by app gateway: decision.deny " + deniedLater,
 		}},

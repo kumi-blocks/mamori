@@ -34,6 +34,7 @@ createPolicy:
           updated_at: '2026-12-22T18:55:54.079Z'
           rules: *rules
           limits: *limits
+          review_expires_in: 86400
 getPolicy:
   responses:
     '200':
@@ -54,6 +55,7 @@ publishPolicy:
           policy_id: 01993f1a-7b20-7c10-8a5e-1f6a2b3c4d01
           rules: *rules
           limits: *limits
+          review_expires_in: 86400
 putContext:
   request:
     main:
@@ -141,3 +143,42 @@ confirmDecision:
           expires_at: '2026-12-22T19:20:00.000Z'
           confirmed_amount: '15000'
           late: false
+approveReview:
+  request:
+    main:
+      value:
+        attempt: 1
+        reason: The customer confirmed the transfer by phone
+  responses:
+    '200':
+      main:
+        value:
+          id: 01993f1a-7b20-7c10-8a5e-1f6a2b3c4d04
+          context: pix-out
+          operation: transfer
+          asset: BRL
+          amount: '150000'
+          status: reserved
+          attempt: 1
+          outcome: allow
+          verdict: review
+          mode: enforce
+          policy:
+            id: 01993f1a-7b20-7c10-8a5e-1f6a2b3c4d01
+            version: 1
+          findings:
+          - kind: rule
+            code: large_at_night
+            effect: review
+            reason: matched
+          client_id: 01993f1a-7b20-7c10-8a5e-1f6a2b3c4d00.payments
+          idempotency_key: 01993f1a-7b20-7c10-8a5e-1f6a2b3c4d10
+          late: false
+          created_at: '2026-12-23T04:10:00.000Z'
+          decided_at: '2026-12-23T04:10:00.000Z'
+          expires_at: '2026-12-24T12:30:00.000Z'
+          review:
+            resolution: approved
+            reason: The customer confirmed the transfer by phone
+            reviewed_by: 01993f1a-7b20-7c10-8a5e-1f6a2b3c4d99
+            reviewed_at: '2026-12-23T12:30:00.000Z'

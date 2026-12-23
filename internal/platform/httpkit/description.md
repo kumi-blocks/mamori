@@ -17,7 +17,14 @@ mode `advisory`, which lets everything go on so that you can watch a policy befo
 enforce it.
 
 A rule that reads a field the request does not have is `inconclusive` and gives `review`:
-silence never becomes an `allow`. A `review` reserves nothing, and expires after 24 hours.
+silence never becomes an `allow`.
+
+## Reviews
+A `review` reserves nothing and waits for a person until `expires_at`, by the
+`review_expires_in` of the policy. `listReviews` is the queue. `approveReview` turns the
+`outcome` into `allow` and reserves the limits; `refuseReview` and the deadline end it. Your
+app learns by the events `mamori.review.approved.v1`, `mamori.review.refused.v1` and
+`mamori.review.expired.v1`, or by `getDecisionOutcome`. Go on only when `outcome` is `allow`.
 
 ## Amounts and time
 Amounts are strings with a positive 64-bit integer in the minor unit of the asset: `"15000"`
@@ -38,8 +45,9 @@ of this document declares every scope with who may call it (`callers`) and its m
 - `money` (`mamori:decisions:write`): only an app, with a DPoP-bound token (RFC 9449).
 - `fresh_mfa` (`mamori:policies:publish`): only a person who signed in with a second factor in
   the last 10 minutes.
-- `step_up` (`mamori:policies:write`): a token issued to a person proves the second factor,
-  unless the tenant made it optional. An app's token passes.
+- `step_up` (`mamori:policies:write`, `mamori:reviews:write`): a token issued to a person
+  proves the second factor, unless the tenant made it optional. An app's token passes, and
+  `mamori:reviews:write` takes no app.
 
 ## Errors
 Errors are `application/problem+json` (RFC 9457) with a stable `code`. Each operation lists

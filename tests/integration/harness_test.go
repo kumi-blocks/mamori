@@ -153,6 +153,7 @@ func (i instance) asPerson(method, path, body string) response {
 		Subject: "ana", AuthMethods: []string{"pwd", "mfa"}, AuthTime: time.Now(),
 		Scopes: []string{
 			string(httpkit.ScopePoliciesRead), string(httpkit.ScopePoliciesWrite), string(httpkit.ScopePoliciesPublish), string(httpkit.ScopeDecisionsRead),
+			string(httpkit.ScopeReviewsWrite),
 		},
 	}, nil)
 }

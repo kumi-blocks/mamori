@@ -18,6 +18,8 @@ var createDecisionOperation = httpkit.Operation{
 	Description: "Evaluates the policy of the context, reserves its limits and records the decision. Obey `outcome` alone.\n\n" +
 		"After an `allow`, call confirmDecision when the transaction happened or releaseDecision when it did not. Without\n" +
 		"either, the reservation returns to the limits at `expires_at`. A `deny` or a `review` reserves nothing.\n\n" +
+		"A `review` waits for a person until `expires_at`. The answer comes in the event `mamori.review.approved.v1` or\n" +
+		"`mamori.review.refused.v1`, and getDecisionOutcome has it too: do not go on before its `outcome` is `allow`.\n\n" +
 		"Repeating the request with the same `Idempotency-Key`:\n\n" +
 		"| The decision is | Answer |\n|---|---|\n" +
 		"| reserved, denied or in review | the same answer, without reserving again |\n" +
@@ -130,6 +132,53 @@ type getDecisionInput struct {
 	DecisionPath
 }
 
+var listReviewsOperation = httpkit.Operation{
+	ID: "listReviews", Method: http.MethodGet, Path: "/reviews", Tags: []string{"reviews"},
+	Scope: httpkit.ScopeDecisionsRead, Status: http.StatusOK,
+	Summary: "List the decisions that wait for a person",
+	Description: "From the oldest to the newest. A review past its `expires_at` is not here: nobody can answer it anymore.\n" +
+		"getDecision answers what was asked in each one.",
+	Response: "A page of decisions in review", Errors: []errs.Definition{errs.InvalidCursor},
+}
+
+type listReviewsInput struct {
+	httpkit.PageQuery
+	Context string `query:"context" pattern:"^[a-z0-9][a-z0-9_.:-]{0,127}$"`
+}
+
+type resolveReviewInput struct {
+	DecisionPath
+	Body reviewRequest
+}
+
+var approveReviewOperation = httpkit.Operation{
+	ID: "approveReview", Method: http.MethodPost, Path: "/reviews/{decision_id}/approve", Tags: []string{"reviews"},
+	Scope: httpkit.ScopeReviewsWrite, Status: http.StatusOK,
+	Summary: "Let a transaction in review go on",
+	Description: "The `outcome` of the decision becomes `allow` and its limits are reserved, in the period the decision was made in,\n" +
+		"for the `expires_in` of the request and at least 24 hours. The app that asked then confirms or releases it.\n\n" +
+		"An approval goes past the ceiling of a limit whose `on_exceed` is `review`, and never past one that is `deny`: when\n" +
+		"other transactions used that limit in the meantime, the answer is `409` `MAMORI-0011` and the review stays open.\n\n" +
+		"Who started the transaction does not approve it (`403` `MAMORI-0012`), when the request has the `initiator` with the\n" +
+		"id of the person in the access token. Approving twice gives the same answer. A review that expired or that\n" +
+		"somebody else answered is `409` `MAMORI-0009`.",
+	Response: "The decision, reserved",
+	Errors: []errs.Definition{
+		errs.NotFound, errs.Conflict, errcodes.AttemptMismatch, errcodes.DecisionNotOpen, errcodes.LimitDenies, errcodes.SelfApproval, errcodes.AmountOverflow,
+	},
+}
+
+var refuseReviewOperation = httpkit.Operation{
+	ID: "refuseReview", Method: http.MethodPost, Path: "/reviews/{decision_id}/refuse", Tags: []string{"reviews"},
+	Scope: httpkit.ScopeReviewsWrite, Status: http.StatusOK,
+	Summary: "Stop a transaction in review",
+	Description: "The `outcome` of the decision becomes `deny`, for good: repeating the request with the same key gives the same\n" +
+		"answer. Refusing twice gives the same answer. A review that expired or that somebody else answered is `409`\n" +
+		"`MAMORI-0009`.",
+	Response: "The decision, denied",
+	Errors:   []errs.Definition{errs.NotFound, errs.Conflict, errcodes.AttemptMismatch, errcodes.DecisionNotOpen},
+}
+
 type output[T any] struct {
 	Body T
 }
@@ -142,4 +191,7 @@ func (r *Routes) Register(api huma.API) {
 	httpkit.Register(api, r.logger, createEvaluationOperation, r.createEvaluation)
 	httpkit.Register(api, r.logger, listDecisionsOperation, r.listDecisions)
 	httpkit.Register(api, r.logger, getDecisionOperation, r.getDecision)
+	httpkit.Register(api, r.logger, listReviewsOperation, r.listReviews)
+	httpkit.Register(api, r.logger, approveReviewOperation, r.approveReview)
+	httpkit.Register(api, r.logger, refuseReviewOperation, r.refuseReview)
 }

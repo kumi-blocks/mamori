@@ -99,5 +99,11 @@ func (c *Commands) giveBack(ctx context.Context, decision domain.Decision, reser
 	if settlement == domain.SettleNothing {
 		return nil
 	}
-	return c.store.SaveReturned(ctx, decision, reservations)
+	if err := c.store.SaveReturned(ctx, decision, reservations); err != nil {
+		return err
+	}
+	if !decision.IsReviewExpired() {
+		return nil
+	}
+	return c.store.RecordReview(ctx, decision, nil)
 }

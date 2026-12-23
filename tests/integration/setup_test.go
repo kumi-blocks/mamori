@@ -51,7 +51,7 @@ func setUp(ctx context.Context, teardown *testkit.Teardown) error {
 			return nil, err
 		}
 		teardown.Add(broker.Terminate)
-		return broker, broker.CreateTopics(ctx, topicPartitions, decisionTopic, policyTopic, auditTopic)
+		return broker, broker.CreateTopics(ctx, topicPartitions, decisionTopic, reviewTopic, policyTopic, auditTopic)
 	})
 	server, err := pgtest.Start(ctx, serverOptions...)
 	if server != nil {

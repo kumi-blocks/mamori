@@ -104,7 +104,7 @@ type DecisionRecord struct {
 	Amount          string     `json:"amount"`
 	Status          string     `json:"status" enum:"reserved,in_review,denied,confirmed,released,expired"`
 	Attempt         int64      `json:"attempt"`
-	Outcome         string     `json:"outcome" doc:"What was answered" enum:"allow,review,deny"`
+	Outcome         string     `json:"outcome" doc:"What the caller was told: after a review, what the person answered" enum:"allow,review,deny"`
 	Verdict         string     `json:"verdict" doc:"What the policy said" enum:"allow,review,deny"`
 	Mode            string     `json:"mode" enum:"off,advisory,enforce"`
 	Policy          PolicyRef  `json:"policy"`
@@ -116,11 +116,29 @@ type DecisionRecord struct {
 	CreatedAt       time.Time  `json:"created_at"`
 	DecidedAt       time.Time  `json:"decided_at" doc:"When the current attempt was evaluated"`
 	ExpiresAt       *time.Time `json:"expires_at,omitempty"`
-	SettledAt       *time.Time `json:"settled_at,omitempty" doc:"When it was confirmed, released or expired"`
+	SettledAt       *time.Time `json:"settled_at,omitempty" doc:"When it was confirmed, released or expired, or refused by a person"`
+}
+
+type reviewRequest struct {
+	Attempt int64  "json:\"attempt\" doc:\"The `attempt` of the decision you read\" minimum:\"1\""
+	Reason  string `json:"reason" doc:"Why. It stays with the decision and goes to the audit trail." minLength:"1" maxLength:"500"`
+}
+
+type Review struct {
+	Resolution string    `json:"resolution" enum:"approved,refused"`
+	Reason     string    `json:"reason"`
+	ReviewedBy string    `json:"reviewed_by" doc:"Id of the person"`
+	ReviewedAt time.Time `json:"reviewed_at"`
+}
+
+type ReviewedDecision struct {
+	DecisionRecord
+	Review Review `json:"review"`
 }
 
 type DecisionDetail struct {
 	DecisionRecord
+	Review  *Review          `json:"review,omitempty" doc:"What a person answered to the current attempt"`
 	Request *DecisionRequest `json:"request,omitempty" doc:"What was asked. Absent after its retention, 90 days by default."`
 }
 
@@ -212,8 +230,16 @@ func toRecord(d domain.Decision) DecisionRecord {
 	}
 }
 
-func toDetail(d domain.Decision, request *domain.Request) DecisionDetail {
-	out := DecisionDetail{DecisionRecord: toRecord(d)}
+func toReview(r domain.Review) Review {
+	return Review{Resolution: string(r.Resolution), Reason: r.Reason, ReviewedBy: r.ReviewedBy, ReviewedAt: httpkit.ToTimestamp(r.ReviewedAt)}
+}
+
+func toDetail(found domain.Reviewed) DecisionDetail {
+	out, request := DecisionDetail{DecisionRecord: toRecord(found.Decision)}, found.Request
+	if found.Review != nil {
+		review := toReview(*found.Review)
+		out.Review = &review
+	}
 	if request == nil {
 		return out
 	}

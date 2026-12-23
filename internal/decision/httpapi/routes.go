@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/kumi-blocks/libs/kumi-auth/go/auth"
@@ -110,19 +111,65 @@ func (r *Routes) listDecisions(ctx context.Context, in *listDecisionsInput) (*ou
 	if err != nil {
 		return nil, err
 	}
+	return toPage(found), nil
+}
+
+func (r *Routes) getDecision(ctx context.Context, in *getDecisionInput) (*output[DecisionDetail], error) {
+	found, err := r.queries.FindDecision(ctx, in.DecisionID)
+	if err != nil {
+		return nil, err
+	}
+	return &output[DecisionDetail]{Body: toDetail(found)}, nil
+}
+
+func (r *Routes) listReviews(ctx context.Context, in *listReviewsInput) (*output[DecisionPage], error) {
+	req, err := in.ParsePage(page.Filters{"list": "reviews", "context": in.Context})
+	if err != nil {
+		return nil, err
+	}
+	found, err := r.queries.ListOpenReviews(ctx, in.Context, r.clock.Now(), req)
+	if err != nil {
+		return nil, err
+	}
+	return toPage(found), nil
+}
+
+func (r *Routes) approveReview(ctx context.Context, in *resolveReviewInput) (*output[ReviewedDecision], error) {
+	return r.resolveReview(ctx, in, domain.ResolutionApproved)
+}
+
+func (r *Routes) refuseReview(ctx context.Context, in *resolveReviewInput) (*output[ReviewedDecision], error) {
+	return r.resolveReview(ctx, in, domain.ResolutionRefused)
+}
+
+func (r *Routes) resolveReview(ctx context.Context, in *resolveReviewInput, resolution domain.Resolution) (*output[ReviewedDecision], error) {
+	claims, ok := auth.FromContext(ctx)
+	if !ok {
+		return nil, errs.New(errs.Unauthenticated, "")
+	}
+	var problems httpkit.FieldErrors
+	problems.CheckText("body.reason", in.Body.Reason)
+	if strings.TrimSpace(in.Body.Reason) == "" {
+		problems.Add("body.reason", "must not be blank")
+	}
+	if err := problems.ToError(); err != nil {
+		return nil, err
+	}
+	reviewed, err := r.commands.Review(ctx, command.ReviewInput{
+		ID: in.DecisionID, Attempt: in.Body.Attempt, Resolution: resolution, Reason: in.Body.Reason, ReviewedBy: claims.Subject,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &output[ReviewedDecision]{Body: ReviewedDecision{DecisionRecord: toRecord(reviewed.Decision), Review: toReview(*reviewed.Review)}}, nil
+}
+
+func toPage(found page.Page[domain.Decision]) *output[DecisionPage] {
 	items := make([]DecisionRecord, 0, len(found.Items))
 	for _, decision := range found.Items {
 		items = append(items, toRecord(decision))
 	}
-	return &output[DecisionPage]{Body: DecisionPage{Data: items, Page: httpkit.ToPageInfo(found.Info())}}, nil
-}
-
-func (r *Routes) getDecision(ctx context.Context, in *getDecisionInput) (*output[DecisionDetail], error) {
-	decision, request, err := r.queries.FindDecision(ctx, in.DecisionID)
-	if err != nil {
-		return nil, err
-	}
-	return &output[DecisionDetail]{Body: toDetail(decision, request)}, nil
+	return &output[DecisionPage]{Body: DecisionPage{Data: items, Page: httpkit.ToPageInfo(found.Info())}}
 }
 
 func (r *Routes) toAnswer(decision domain.Decision) DecisionAnswer {

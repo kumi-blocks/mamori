@@ -94,6 +94,15 @@ ON CONFLICT (tenant_id, decision_id) DO NOTHING`
 SELECT current_setting('kumi.tenant_id')::uuid, $1::uuid, $2::bigint, r.*
 FROM unnest($3::text[], $4::text[], $5::date[], $6::text[], $7::bigint[], $8::bigint[]) AS r`
 
+	insertReview = `INSERT INTO decision_reviews (tenant_id, decision_id, attempt, resolution, reason, reviewed_by, reviewed_at)
+VALUES (current_setting('kumi.tenant_id')::uuid, $1, $2, $3, $4, $5, $6)`
+
+	selectRequest = `SELECT (SELECT request FROM decision_requests WHERE decision_id = $1)`
+
+	selectReview = `SELECT r.resolution, r.reason, r.reviewed_by, r.reviewed_at
+FROM decisions d JOIN decision_reviews r ON r.tenant_id = d.tenant_id AND r.decision_id = d.id AND r.attempt = d.attempt
+WHERE d.id = $1`
+
 	deleteReservations = `DELETE FROM decision_reservations WHERE decision_id = $1 AND attempt = $2`
 
 	selectReservations = `SELECT r.limit_key, r.subject, r.period_start, r.measure, r.value, r.ceiling
@@ -193,6 +202,20 @@ func (s *Store) LockDecision(ctx context.Context, id ids.UUID, clientID string) 
 		return tx.SendBatch(ctx, batch).Close()
 	})
 	return decision, reservations, toNotFound(err)
+}
+
+func (s *Store) LockReviewed(ctx context.Context, id ids.UUID) (domain.Reviewed, error) {
+	var out domain.Reviewed
+	err := s.Write(ctx, "lock_reviewed", func(ctx context.Context, tx pgx.Tx) error {
+		batch := &pgx.Batch{}
+		s.queueLockTimeout(batch)
+		queueReviewed(batch, id, `WHERE id = $1 FOR UPDATE`, &out)
+		return tx.SendBatch(ctx, batch).Close()
+	})
+	if err == nil && out.Request == nil && out.Decision.Status == domain.StatusInReview {
+		err = fmt.Errorf("decision: %s is in review without its request", id)
+	}
+	return out, toNotFound(err)
 }
 
 func (s *Store) LockNextLapsed(ctx context.Context, now time.Time, skip []ids.UUID) (domain.Decision, []domain.Reservation, bool, error) {
@@ -313,12 +336,31 @@ func (s *Store) save(ctx context.Context, operation string, d domain.Decision, r
 	batch := &pgx.Batch{}
 	queueDecision(batch)
 	batch.Queue(insertRequest, d.ID, encoded, d.DecidedAt)
-	if len(hold.Reservations) > 0 {
-		c := toColumns(hold.Reservations)
-		batch.Queue(insertReservations, d.ID, d.Attempt, c.keys, c.subjects, c.periods, c.measures, c.values, c.ceilings)
-		queueReserve(batch, d.Context, hold, out)
-	}
+	queueHold(batch, d, hold, out)
 	return out, s.send(ctx, operation, batch)
+}
+
+func queueHold(batch *pgx.Batch, d domain.Decision, hold domain.Hold, out []domain.Reserved) {
+	if len(hold.Reservations) == 0 {
+		return
+	}
+	c := toColumns(hold.Reservations)
+	batch.Queue(insertReservations, d.ID, d.Attempt, c.keys, c.subjects, c.periods, c.measures, c.values, c.ceilings)
+	queueReserve(batch, d.Context, hold, out)
+}
+
+func (s *Store) SaveReviewed(ctx context.Context, reviewed domain.Reviewed, hold domain.Hold) ([]domain.Reserved, error) {
+	d, review := reviewed.Decision, reviewed.Review
+	findings, err := encodeFindings(d)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]domain.Reserved, len(hold.Reservations))
+	batch := &pgx.Batch{}
+	queueAttempt(batch, d, findings)
+	batch.Queue(insertReview, d.ID, d.Attempt, review.Resolution, review.Reason, review.ReviewedBy, review.ReviewedAt)
+	queueHold(batch, d, hold, out)
+	return out, s.send(ctx, "save_reviewed", batch)
 }
 
 func (s *Store) SaveReturned(ctx context.Context, d domain.Decision, reservations []domain.Reservation) error {

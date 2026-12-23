@@ -12,7 +12,10 @@ import (
 	"github.com/kumi-blocks/mamori/internal/policy/policyapi"
 )
 
-const aggregateDecision = "decision"
+const (
+	aggregateDecision = "decision"
+	aggregateReview   = "review"
+)
 
 // outcomeEvent never has the accounts, the initiator or the metadata of the request.
 type outcomeEvent struct {
@@ -81,4 +84,41 @@ func listDenials(findings []policyapi.Finding) []string {
 		}
 	}
 	return codes
+}
+
+// reviewEvent never has the reason, which a person wrote, nor who answered.
+type reviewEvent struct {
+	DecisionID string    `json:"decision_id"`
+	Attempt    string    `json:"attempt"`
+	Context    string    `json:"context"`
+	Operation  string    `json:"operation"`
+	Asset      string    `json:"asset"`
+	Amount     string    `json:"amount"`
+	ResolvedAt time.Time `json:"resolved_at"`
+	// ExpiresAt is until when an approval holds the limits.
+	ExpiresAt *time.Time `json:"expires_at,omitempty"`
+}
+
+func (s *Store) RecordReview(ctx context.Context, d domain.Decision, review *domain.Review) error {
+	event := reviewEvent{
+		DecisionID: d.ID.String(), Attempt: strconv.FormatInt(d.Attempt, 10), Context: d.Context, Operation: d.Operation, Asset: d.Asset,
+		Amount: strconv.FormatInt(d.Amount, 10),
+	}
+	verb := "expired"
+	if review != nil {
+		verb, event.ResolvedAt, event.ExpiresAt = string(review.Resolution), review.ReviewedAt, d.ExpiresAt
+	} else {
+		event.ResolvedAt = *d.SettledAt
+	}
+	return s.Write(ctx, "record_review", func(ctx context.Context, tx pgx.Tx) error {
+		err := events.Write(ctx, tx, events.Fact{Aggregate: aggregateReview, ID: d.ID, Version: d.Attempt, Verb: verb, Payload: event})
+		if err != nil || review == nil {
+			return err
+		}
+		return events.WriteAudit(ctx, tx, events.AuditRecord{
+			Action: "review." + verb, TargetType: aggregateDecision, TargetID: d.ID.String(), Version: d.Attempt, Reason: review.Reason,
+			OccurredAt: review.ReviewedAt,
+			Details:    map[string]any{"context": d.Context, "policy_id": d.PolicyID.String(), "policy_version": d.PolicyVersion},
+		})
+	})
 }

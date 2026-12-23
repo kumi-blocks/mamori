@@ -67,6 +67,8 @@ type Assessment struct {
 	Verdict  Effect
 	Findings []Finding
 	Charges  []Charge
+	// ReviewWindow is how long a person has to answer when the outcome is review.
+	ReviewWindow time.Duration
 }
 
 func (a *Assessment) Add(finding Finding) {
@@ -87,12 +89,13 @@ type compiledLimit struct {
 
 // Compiled is a policy version ready to evaluate. It is immutable and safe to share between requests.
 type Compiled struct {
-	rules  []compiledRule
-	limits []compiledLimit
+	rules        []compiledRule
+	limits       []compiledLimit
+	reviewWindow time.Duration
 }
 
 func (c Content) Compile() (*Compiled, error) {
-	out := &Compiled{rules: make([]compiledRule, 0, len(c.Rules)), limits: make([]compiledLimit, 0, len(c.Limits))}
+	out := &Compiled{rules: make([]compiledRule, 0, len(c.Rules)), limits: make([]compiledLimit, 0, len(c.Limits)), reviewWindow: c.ReadReviewWindow()}
 	for _, rule := range c.Rules {
 		program, err := buildProgram(rule.Expression)
 		if err != nil {
@@ -142,7 +145,7 @@ func (l Limit) buildKey() string {
 // Evaluate runs every rule and measures every limit. A rule that fails, as one that reads a field that did not come, is
 // inconclusive and asks for review: silence never becomes an allow.
 func (c *Compiled) Evaluate(in Input) Assessment {
-	out := Assessment{Verdict: EffectAllow, Findings: []Finding{}}
+	out := Assessment{Verdict: EffectAllow, Findings: []Finding{}, ReviewWindow: c.reviewWindow}
 	vars := map[string]any{
 		varAmount: in.Amount, varAsset: in.Asset, varOperation: in.Operation, varContext: in.Context, varTime: in.At,
 		varSource: in.Source, varDestination: in.Destination, varInitiator: in.Initiator, varMetadata: in.Metadata,

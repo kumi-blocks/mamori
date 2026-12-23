@@ -28,7 +28,7 @@ same commit that changes the behavior.
 | Status | Same key and request again | `confirm` | `release` |
 |---|---|---|---|
 | `reserved` | same answer | `confirmed` | `released` |
-| `in_review` | same answer | refused | refused |
+| `in_review` | same answer | refused | refused, until the deadline |
 | `denied` | same answer | refused | refused |
 | `confirmed` | `settled` | same answer | refused |
 | `released` | evaluated again, `attempt` + 1 | refused | same answer |
@@ -36,13 +36,22 @@ same commit that changes the behavior.
 
 - A decision past `expires_at` behaves as `expired` before the worker gets to it. Until then its limits stay taken, which errs to the safe side.
 - The same key with another request is refused. A key belongs to the client that sent it, and only that client confirms, releases or reads the outcome.
-- A `deny` or a `review` reserves nothing. A `review` expires in 24 hours.
+- A `deny` or a `review` reserves nothing.
 - In `advisory` the outcome is always `allow`, the verdict tells the truth and the limits count past their ceiling. In `off` nothing is evaluated or counted.
 - A decision, a confirm or a release that takes more than 200 ms (`MAMORI_DECISION_TIMEOUT`) is given up and answers `503` `KUMI-0015`. Repeating it is safe.
 - A confirm counts in the period the decision was made in, with the real amount.
+
+## Reviews
+
+- Only a person answers a review, with a reason, before its deadline: `review_expires_in` of the policy version, 24 hours by default. The deadline is a refusal, and the event says `expired`.
+- An approval turns the decision into `reserved` with `outcome` `allow`; the verdict stays `review`. It holds the limits for the `expires_in` of the request and at least 24 hours, since the caller learns of it later.
+- An approval evaluates the version and the moment of the attempt again, so it counts in the period of the decision. It goes past the ceiling of a limit that asks for review and never past one that denies: then the review stays open.
+- A refusal is `denied`, and repeating the request does not open it again.
+- Who started the transaction does not approve it, when the request has the initiator with the id Kagi gives the person. They may refuse it.
+- The same answer of the same person is a repeat. Any other answer to an answered review is refused.
 
 ## Data
 
 - The full request and the reservations of a decision are deleted after 90 days (`MAMORI_REQUEST_RETENTION`), once it is not open. The decision stays.
 - A counter is deleted 40 days after its period started, once nothing is reserved in it.
-- No event has the accounts, the initiator or the metadata of a request. `mamori.decision.v1` has only `deny` and `review`.
+- No event has the accounts, the initiator or the metadata of a request. The reason of a review goes only to the audit trail, never to `mamori.review.v1`. `mamori.decision.v1` has only `deny` and `review`.

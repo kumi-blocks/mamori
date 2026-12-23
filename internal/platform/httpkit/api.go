@@ -43,7 +43,7 @@ func NewConfig() huma.Config {
 		SecurityScheme: {Type: "http", Scheme: "bearer", BearerFormat: "JWT", Description: "The `tid` claim selects the tenant."},
 		DPoPScheme:     {Type: "http", Scheme: "DPoP", Description: "A token bound to the client key (RFC 9449), sent as `Authorization: DPoP <token>` with a `DPoP` proof for the method and URL of each request. The operations on decisions take only this scheme. The `tid` claim selects the tenant."},
 	}
-	for _, tag := range []string{"policies", "contexts", "decisions"} {
+	for _, tag := range []string{"policies", "contexts", "decisions", "reviews"} {
 		config.Tags = append(config.Tags, &huma.Tag{Name: tag})
 	}
 	config.Extensions = map[string]any{scopesKey: ReadScopeBlock()}

@@ -29,6 +29,8 @@ const (
 
 	MeasureAmount = domain.MeasureAmount
 
+	DefaultReviewWindow = domain.DefaultReviewWindow
+
 	ModeOff      = domain.ModeOff
 	ModeAdvisory = domain.ModeAdvisory
 	ModeEnforce  = domain.ModeEnforce
