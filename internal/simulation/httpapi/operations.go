@@ -23,9 +23,9 @@ var createSimulationOperation = httpkit.Operation{
 		"approved that transaction at the time. In `advisory` mode everything counts.\n\n" +
 		"Only decisions whose request is still kept are there, 90 days by default, and only the last attempt of each one.\n" +
 		"It does not know what people would have done after another answer. A tenant has one simulation open at a time:\n" +
-		"another one is `409` `MAMORI-0013`.",
+		"another one is `409` `MAMORI-0013`. Another `revision` than the current one is `409` `MAMORI-0003`.",
 	Response: "The simulation, waiting to run",
-	Errors:   []errs.Definition{errs.Conflict, errcodes.UnknownPolicy, errcodes.SimulationOpen},
+	Errors:   []errs.Definition{errs.Conflict, errcodes.UnknownPolicy, errcodes.RevisionMismatch, errcodes.SimulationOpen},
 }
 
 type createSimulationInput struct {

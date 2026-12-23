@@ -36,8 +36,13 @@ func newSimulations(t *testing.T, at clock.Clock) *simulationcommand.Commands {
 
 func (i instance) simulate(policyID, mode string, from time.Time) response {
 	i.t.Helper()
-	return i.asPerson(http.MethodPost, "/simulations", fmt.Sprintf(`{"policy_id":"%s","context":"pix","mode":"%s","from":"%s"}`,
-		policyID, mode, from.Format(time.RFC3339Nano)))
+	return i.simulateRevision(policyID, 1, mode, from)
+}
+
+func (i instance) simulateRevision(policyID string, revision int, mode string, from time.Time) response {
+	i.t.Helper()
+	return i.asPerson(http.MethodPost, "/simulations", fmt.Sprintf(`{"policy_id":"%s","revision":%d,"context":"pix","mode":"%s","from":"%s"}`,
+		policyID, revision, mode, from.Format(time.RFC3339Nano)))
 }
 
 func (i instance) runSimulation() simulationdomain.Simulation {
@@ -172,6 +177,7 @@ func TestASimulationWhoseProcessStoppedStartsOver(t *testing.T) {
 	api.require(api.decide("k", transaction("a", "10")), http.StatusCreated)
 	from := api.clock.Now().Add(-time.Hour)
 	api.clock.Advance(time.Minute)
+	api.requireCode(api.simulateRevision(policyID, 2, "enforce", from), http.StatusConflict, "MAMORI-0003")
 	created := api.require(api.simulate(policyID, "enforce", from), http.StatusAccepted)
 
 	ctx, store := tenanttest.NewContext(api.tenant), simulationpg.NewStore(openDB(t, jobsURL))

@@ -13,6 +13,7 @@ import (
 
 type createSimulationRequest struct {
 	PolicyID ids.UUID   `json:"policy_id" doc:"The policy whose draft to try" format:"uuid"`
+	Revision int64      `json:"revision" doc:"The revision of the draft that was read" minimum:"1"`
 	Context  string     `json:"context" doc:"The flow whose decisions to go through" pattern:"^[a-z0-9][a-z0-9_.:-]{0,127}$" example:"pix-out"`
 	Mode     string     `json:"mode,omitempty" doc:"The mode the draft would be in" enum:"advisory,enforce" default:"enforce"`
 	From     time.Time  `json:"from" doc:"The first moment"`

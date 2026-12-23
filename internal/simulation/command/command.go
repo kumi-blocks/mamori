@@ -6,9 +6,11 @@ import (
 	"time"
 
 	"github.com/kumi-blocks/libs/kumi-core/go/clock"
+	"github.com/kumi-blocks/libs/kumi-core/go/errs"
 	"github.com/kumi-blocks/libs/kumi-core/go/ids"
 
 	"github.com/kumi-blocks/mamori/internal/decision/decisionapi"
+	"github.com/kumi-blocks/mamori/internal/errcodes"
 	"github.com/kumi-blocks/mamori/internal/policy/policyapi"
 	"github.com/kumi-blocks/mamori/internal/simulation/domain"
 )
@@ -35,6 +37,7 @@ func (c *Commands) readNow() time.Time { return c.clock.Now().UTC().Truncate(tim
 
 type CreateInput struct {
 	PolicyID    ids.UUID
+	Revision    int64
 	Context     string
 	Mode        policyapi.Mode
 	From        time.Time
@@ -42,7 +45,7 @@ type CreateInput struct {
 	RequestedBy string
 }
 
-// Create copies the draft, so that editing it later does not change what the simulation answers about.
+// Create copies the draft that was read at a revision, so that editing it later does not change what the simulation answers about.
 func (c *Commands) Create(ctx context.Context, in CreateInput) (domain.Simulation, error) {
 	id, err := c.ids.NewV7()
 	if err != nil {
@@ -55,6 +58,9 @@ func (c *Commands) Create(ctx context.Context, in CreateInput) (domain.Simulatio
 	err = c.store.RunInTx(ctx, func(ctx context.Context) error {
 		if out.Draft, err = c.drafts.LoadDraft(ctx, in.PolicyID); err != nil {
 			return err
+		}
+		if out.Draft.Revision != in.Revision {
+			return errs.Newf(errcodes.RevisionMismatch, "the current revision is %d", out.Draft.Revision)
 		}
 		return c.store.CreateSimulation(ctx, out)
 	})

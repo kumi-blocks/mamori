@@ -52,7 +52,7 @@ same commit that changes the behavior.
 
 ## Simulations
 
-- A simulation copies the draft when it is asked for and changes no decision, counter or limit.
+- A simulation copies the draft when it is asked for, at the revision the person read, and changes no decision, counter or limit.
 - It goes through the recorded requests of one context in the order things happened. A release, an expiry or a confirm changes its counters when it did in real life, with the real amount.
 - A transaction the app was never told to go on with is taken as done in full: nobody knows what the app would have done.
 - In `enforce` mode what the draft denies uses no limit, and what it sends to review uses them only if a person approved it at the time. In `advisory` mode everything counts.

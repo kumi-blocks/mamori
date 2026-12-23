@@ -249,12 +249,18 @@ components:
           description: The policy whose draft to try
           format: uuid
           type: string
+        revision:
+          description: The revision of the draft that was read
+          format: int64
+          minimum: 1
+          type: integer
         to:
           description: The first moment left out, at most 92 days after the first one. Now when absent.
           format: date-time
           type: string
       required:
         - policy_id
+        - revision
         - context
         - from
       type: object
@@ -7429,7 +7435,7 @@ paths:
 
         Only decisions whose request is still kept are there, 90 days by default, and only the last attempt of each one.
         It does not know what people would have done after another answer. A tenant has one simulation open at a time:
-        another one is `409` `MAMORI-0013`.
+        another one is `409` `MAMORI-0013`. Another `revision` than the current one is `409` `MAMORI-0003`.
       operationId: createSimulation
       requestBody:
         content:
@@ -7564,6 +7570,13 @@ paths:
                     status: 409
                     title: Conflict
                     type: https://kumi.dev/errors/KUMI-0006
+                MAMORI-0003:
+                  summary: Changed since it was read
+                  value:
+                    code: MAMORI-0003
+                    status: 409
+                    title: Changed since it was read
+                    type: https://kumi.dev/errors/MAMORI-0003
                 MAMORI-0013:
                   summary: Another simulation is open
                   value:
@@ -7578,6 +7591,7 @@ paths:
                       code:
                         enum:
                           - KUMI-0006
+                          - MAMORI-0003
                           - MAMORI-0013
                         type: string
                     type: object
@@ -7697,6 +7711,7 @@ paths:
         - KUMI-0015
         - KUMI-0016
         - KUMI-0017
+        - MAMORI-0003
         - MAMORI-0004
         - MAMORI-0013
       x-kumi-surface: write

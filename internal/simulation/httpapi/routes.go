@@ -48,7 +48,7 @@ func (r *Routes) createSimulation(ctx context.Context, in *createSimulationInput
 	}
 	actor, _ := auth.ReadEventActor(ctx)
 	simulation, err := r.commands.Create(ctx, command.CreateInput{
-		PolicyID: in.Body.PolicyID, Context: in.Body.Context, Mode: policyapi.Mode(in.Body.Mode), From: from, To: to, RequestedBy: actor.ID,
+		PolicyID: in.Body.PolicyID, Revision: in.Body.Revision, Context: in.Body.Context, Mode: policyapi.Mode(in.Body.Mode), From: from, To: to, RequestedBy: actor.ID,
 	})
 	if err != nil {
 		return nil, err
