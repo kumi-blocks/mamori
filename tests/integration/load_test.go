@@ -31,7 +31,7 @@ import (
 const (
 	loadRounds   = 5
 	loadDuration = 5 * time.Second
-	warmup       = 2 * time.Second
+	warmup       = 5 * time.Second
 	loadCallers  = 32
 	loadAccounts = 10_000
 	// loadConns is the default of DATABASE_MAX_CONNS.
@@ -272,6 +272,12 @@ func measureLoad(t *testing.T, roundTrip time.Duration) {
 	for _, s := range scenarios {
 		if warm := s.runClosed(warmup); warm.failure != "" {
 			t.Fatalf("%s: %s", s.name, warm.failure)
+		}
+	}
+	// Autovacuum gets to the new tables after about a minute. Until then the plans are the ones of empty tables.
+	for _, statement := range []string{"ANALYZE", "SELECT public.pg_stat_statements_reset()"} {
+		if _, err := admin.Exec(context.Background(), statement); err != nil {
+			t.Fatal(err)
 		}
 	}
 	for range loadRounds {
