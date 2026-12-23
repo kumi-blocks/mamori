@@ -7,10 +7,12 @@ import (
 	"log/slog"
 	"net/url"
 	"os"
+	"sync"
 	"testing"
 	_ "time/tzdata"
 
 	"github.com/kumi-blocks/libs/kumi-testkit/go"
+	"github.com/kumi-blocks/libs/kumi-testkit/go/kafkatest"
 	"github.com/kumi-blocks/libs/kumi-testkit/go/pgtest"
 	"github.com/kumi-blocks/libs/kumi-testkit/go/tenanttest"
 	"github.com/testcontainers/testcontainers-go"
@@ -20,9 +22,10 @@ import (
 )
 
 const (
-	baseSchema   = "mamori"
-	schemaSuffix = "mamori"
-	jobsRole     = "mamori_jobs"
+	baseSchema      = "mamori"
+	schemaSuffix    = "mamori"
+	jobsRole        = "mamori_jobs"
+	topicPartitions = 3
 )
 
 var (
@@ -33,6 +36,8 @@ var (
 	serverOptions []testcontainers.ContainerCustomizer
 	// tenants contracted mamori alone: nothing here has a ledger.
 	tenants = tenanttest.NewFixture("mamori", 0)
+	// startBroker starts the one Kafka of the suite for the first test that asks: the others and the load run do without.
+	startBroker func() (*kafkatest.Broker, error)
 )
 
 func TestMain(m *testing.M) {
@@ -40,6 +45,14 @@ func TestMain(m *testing.M) {
 }
 
 func setUp(ctx context.Context, teardown *testkit.Teardown) error {
+	startBroker = sync.OnceValues(func() (*kafkatest.Broker, error) {
+		broker, err := kafkatest.Start(ctx)
+		if err != nil {
+			return nil, err
+		}
+		teardown.Add(broker.Terminate)
+		return broker, broker.CreateTopics(ctx, topicPartitions, decisionTopic, policyTopic, auditTopic)
+	})
 	server, err := pgtest.Start(ctx, serverOptions...)
 	if server != nil {
 		teardown.Add(server.Terminate)

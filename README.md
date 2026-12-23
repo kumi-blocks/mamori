@@ -84,6 +84,6 @@ make run
 | Comando | O que roda |
 |---|---|
 | `make test` | testes de unidade e do contrato |
-| `make test-integration` | a API e os workers contra um Postgres do Testcontainers |
+| `make test-integration` | a API e os workers contra um Postgres e um Redpanda do Testcontainers |
 | `make test-load` | a decisão sob carga: transações por segundo e latência, com e sem disputa por um contador |
 | `make lint` | gofmt, `go vet`, golangci-lint, Squawk nas migrações e vacuum no contrato |

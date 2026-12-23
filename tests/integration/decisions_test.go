@@ -188,27 +188,6 @@ func TestAdvisoryCountsPastTheCeilingAndTellsTheTruth(t *testing.T) {
 	api.requireCode(api.decide("ledger", ledger), http.StatusUnprocessableEntity, "MAMORI-0006")
 }
 
-func TestADenyIsPublishedWithoutWhatTheCallerSent(t *testing.T) {
-	api := newTenantInstance(t)
-	api.bind(`"rules":[{"code":"risk","expression":"metadata.risk == \"high\"","effect":"deny"}],"limits":[]`, "enforce")
-	body := strings.Replace(transaction("secret-account", "10"), `"context"`, `"metadata":{"risk":"high","note":"secret-note"},"context"`, 1)
-	api.requireField(api.require(api.decide("k", body), http.StatusCreated), "outcome", "deny")
-	missing := api.require(api.decide("silent", transaction("a", "10")), http.StatusCreated)
-	api.requireField(missing, "outcome", "review")
-
-	conn := connect(t, appURL, api.tenant.ID)
-	for eventType, want := range map[string]int64{
-		"mamori.decision.denied.v1": 1, "mamori.decision.review_opened.v1": 1, "mamori.policy.published.v1": 1, "mamori.audit.recorded.v1": 3,
-	} {
-		if got := queryInt(t, conn, `SELECT count(*) FROM outbox WHERE event_type = $1`, eventType); got != want {
-			t.Errorf("%d events %s, want %d", got, eventType, want)
-		}
-	}
-	if leaked := queryInt(t, conn, `SELECT count(*) FROM outbox WHERE convert_from(payload, 'UTF8') LIKE '%secret%'`); leaked != 0 {
-		t.Errorf("%d events have what the caller sent", leaked)
-	}
-}
-
 func TestCleanupForgetsTheRequestAndKeepsTheDecision(t *testing.T) {
 	api := newTenantInstance(t)
 	api.bind(accountLimit, "enforce")
