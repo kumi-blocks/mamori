@@ -11,12 +11,12 @@ require (
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/kumi-blocks/libs/kumi-auth/go v0.1.0-snapshot.1.0.20261222221048-978c2d1568f1
 	github.com/kumi-blocks/libs/kumi-core/go v0.1.0-snapshot.1.0.20261222135753-2b80b99d2f47
-	github.com/kumi-blocks/libs/kumi-events/go v0.1.0-snapshot.1.0.20261222181037-a706c77b0021
+	github.com/kumi-blocks/libs/kumi-events/go v0.1.0-snapshot.1.0.20261224145408-11de78a03ecf
 	github.com/kumi-blocks/libs/kumi-license/go v0.1.0-snapshot.1.0.20261222135753-2b80b99d2f47
 	github.com/kumi-blocks/libs/kumi-openapi/go v0.1.0-snapshot.1
 	github.com/kumi-blocks/libs/kumi-ratelimit/go v0.1.0-snapshot.1.0.20261222184640-21e8e0e17755
 	github.com/kumi-blocks/libs/kumi-runtime/go v0.1.0-snapshot.1.0.20261222184640-21e8e0e17755
-	github.com/kumi-blocks/libs/kumi-store/go v0.1.0-snapshot.1.0.20261222180031-e3a47d06cf8f
+	github.com/kumi-blocks/libs/kumi-store/go v0.1.0-snapshot.1.0.20261224145408-11de78a03ecf
 	github.com/kumi-blocks/libs/kumi-tenancy/go v0.1.0-snapshot.1.0.20261222135753-2b80b99d2f47
 	github.com/kumi-blocks/libs/kumi-testkit/go v0.1.0-snapshot.1.0.20261222221048-281017974fd0
 	github.com/pressly/goose/v3 v3.30.2
