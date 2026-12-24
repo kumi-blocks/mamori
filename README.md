@@ -95,3 +95,5 @@ make run
 | `make test-integration` | a API e os workers contra um Postgres e um Redpanda do Testcontainers |
 | `make test-load` | a decisão sob carga: transações por segundo e latência, com e sem disputa por um contador |
 | `make lint` | gofmt, `go vet`, golangci-lint, Squawk nas migrações e vacuum no contrato |
+
+Antes de todo push na `develop`, rode `make pre-push` com o Docker de pé, já com o `git pull --rebase` feito. Ele roda o mesmo que o CI e mais as suítes que precisam de Docker (`make test-integration`). Essas o CI não roda, para poupar os minutos do Actions: o `integration.yml` só sobe à mão (`workflow_dispatch`).

@@ -6,6 +6,7 @@ must name something an agent would get wrong without it.
 
 # Commands
 
+- Every push to `develop` needs `make pre-push` green on the commit that you push, after `git pull --rebase`. It runs what the CI runs plus the Docker suites. The CI does not run those, so a push without it can break `develop` with no red check. Never add a `push` or `pull_request` trigger to `integration.yml`: Actions minutes are limited.
 - Build: `make build` (`bin/core-mamori`). `make build-dev` adds `-tags kumi_dev`, the only build that trusts dev license keys.
 - Unit tests: `make test`. One test: `go test ./internal/decision/... -run TestName -count=1`.
 - Integration: `make test-integration` (Testcontainers with Postgres and Redpanda; needs Docker; `-tags integration`).
