@@ -77,9 +77,16 @@ type PolicySummary struct {
 
 type Policy struct {
 	PolicySummary
-	Rules           []RuleBody  `json:"rules" doc:"Rules of the draft"`
-	Limits          []LimitBody `json:"limits" doc:"Limits of the draft"`
-	ReviewExpiresIn int64       "json:\"review_expires_in\" doc:\"Seconds a person has to answer a `review`\""
+	Rules           []RuleBody   `json:"rules" doc:"Rules of the draft"`
+	Limits          []LimitBody  `json:"limits" doc:"Limits of the draft"`
+	ReviewExpiresIn int64        "json:\"review_expires_in\" doc:\"Seconds a person has to answer a `review`\""
+	KeptMetadata    KeptMetadata `json:"kept_metadata"`
+}
+
+// KeptMetadata is what stays with each decision of the policy.
+type KeptMetadata struct {
+	All  bool     `json:"all" doc:"A rule goes through the whole metadata, so every key is kept"`
+	Keys []string `json:"keys" doc:"The keys that the version in force or the draft read. The others are evaluated and not kept."`
 }
 
 type PolicyVersionSummary struct {
@@ -181,11 +188,13 @@ func toContent(content domain.Content) ([]RuleBody, []LimitBody) {
 
 func toPolicy(p domain.Policy) Policy {
 	rules, limits := toContent(p.Draft)
+	kept := p.ReadKeptMetadata()
 	return Policy{
 		PolicySummary: toPolicySummary(domain.PolicySummary{
 			ID: p.ID, Name: p.Name, Revision: p.Revision, Version: p.Version, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt,
 		}),
 		Rules: rules, Limits: limits, ReviewExpiresIn: toSeconds(p.Draft.ReadReviewWindow()),
+		KeptMetadata: KeptMetadata{All: kept.All, Keys: append([]string{}, kept.Keys...)},
 	}
 }
 

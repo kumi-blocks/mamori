@@ -146,3 +146,41 @@ func TestAReplayStopsBeforeItTakesTooMuchMemory(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestADecisionWithoutDataIsInNoOtherNumber(t *testing.T) {
+	content := policyapi.Content{
+		Rules:  []domain.Rule{{Code: "risk", Expression: `metadata.risk == "high"`, Effect: policyapi.EffectDeny}},
+		Limits: []domain.Limit{limitOf(domain.PeriodDay, 100, policyapi.EffectDeny)},
+	}
+	run, err := NewReplay(Simulation{Draft: policyapi.Draft{Content: content}, Mode: policyapi.ModeEnforce, From: noon, To: noon.Add(24 * time.Hour)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	blind := pastOf(noon, 60)
+	blind.Input.Dropped = &policyapi.Dropped{Names: []string{"risk"}}
+	refused := blind
+	refused.Input.At, refused.AskedAt = noon.Add(time.Minute), noon.Add(time.Minute)
+	refused.Verdict, refused.Outcome, refused.Status = policyapi.EffectDeny, policyapi.EffectDeny, "denied"
+	before := blind
+	before.Input.At, before.AskedAt = noon.Add(-13*time.Hour), noon.Add(-13*time.Hour)
+	fits, exceeds := pastOf(noon.Add(2*time.Minute), 40), pastOf(noon.Add(3*time.Minute), 1)
+	for _, past := range []*decisionapi.Past{&fits, &exceeds} {
+		past.Input.Metadata = map[string]string{"risk": "low"}
+	}
+	for _, past := range []decisionapi.Past{before, blind, refused, fits, exceeds} {
+		if err = run.Add(past); err != nil {
+			t.Fatal(err)
+		}
+	}
+	report, err := run.Finish()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.WithoutData != 2 || len(report.MissingKeys) != 1 || report.MissingKeys[0] != "risk" {
+		t.Errorf("without data = %d %v, want 2 for risk", report.WithoutData, report.MissingKeys)
+	}
+	// The one that went on took 60 of the 100. The refused one took nothing.
+	if report.Decisions != 2 || report.Changed != 1 {
+		t.Errorf("%d decisions with %d changed, want 2 with 1", report.Decisions, report.Changed)
+	}
+}

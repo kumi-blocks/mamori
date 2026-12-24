@@ -151,7 +151,7 @@ func (c *Commands) evaluate(ctx context.Context, decision domain.Decision, reque
 	}
 	before := decision
 	decision.Decide(inForce, assessment, request.ExpiresIn, now)
-	results, err := save(ctx, decision, request, hold)
+	results, err := save(ctx, decision, request.Keep(inForce), hold)
 	if err != nil {
 		return DecideOutput{}, err
 	}

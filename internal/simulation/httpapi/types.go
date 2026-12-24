@@ -46,10 +46,12 @@ type Simulation struct {
 }
 
 type Report struct {
-	Decisions int64          `json:"decisions" doc:"Decisions made in the period, by the last attempt of each request"`
-	Changed   int64          `json:"changed" doc:"The ones that would have another verdict"`
-	Assets    []AssetReport  `json:"assets"`
-	Findings  []FindingCount `json:"findings" doc:"How many times each rule and limit of the draft applied. In enforce mode the limits are not checked when a rule already denies."`
+	Decisions       int64          `json:"decisions" doc:"Decisions of the period that the draft could judge, by the last attempt of each request"`
+	Changed         int64          `json:"changed" doc:"The ones that would have another verdict"`
+	WithoutData     int64          `json:"without_data" doc:"Decisions of the period that are in no other number here: the draft reads metadata of them that was not kept. When it is not 0, the report is partial."`
+	MissingMetadata []string       `json:"missing_metadata" doc:"Keys the draft reads that were not kept in some decision. They are kept from the moment the draft of the policy of the context reads them."`
+	Assets          []AssetReport  `json:"assets"`
+	Findings        []FindingCount `json:"findings" doc:"How many times each rule and limit of the draft applied. In enforce mode the limits are not checked when a rule already denies."`
 }
 
 type AssetReport struct {
@@ -112,7 +114,8 @@ func toSimulation(m domain.Simulation) Simulation {
 		return out
 	}
 	out.Report = &Report{
-		Decisions: m.Report.Decisions, Changed: m.Report.Changed, Assets: make([]AssetReport, 0, len(m.Report.Assets)),
+		Decisions: m.Report.Decisions, Changed: m.Report.Changed, WithoutData: m.Report.WithoutData,
+		MissingMetadata: append([]string{}, m.Report.MissingKeys...), Assets: make([]AssetReport, 0, len(m.Report.Assets)),
 		Findings: make([]FindingCount, 0, len(m.Report.Findings)),
 	}
 	for _, asset := range m.Report.Assets {

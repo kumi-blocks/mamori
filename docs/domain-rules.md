@@ -70,6 +70,7 @@ same commit that changes the behavior.
 - In `enforce` mode what the draft denies uses no limit, and what it sends to review uses them only if a person approved it at the time. In `advisory` mode everything counts.
 - It reads before the period, as far back as the longest period of the limits, only to fill the counters.
 - Only the last attempt of a request is recorded, and only while the request is kept. The report compares verdicts, never what a person answered.
+- A decision whose request had a key that the draft reads and nobody kept is counted apart, as `without_data`, and is in no other number: nobody knows what the draft would say. It uses the limits when it went on at the time. A key that was never sent is just absent, and its rule is inconclusive.
 - A tenant has one simulation open. One that needs more than a million counters fails as `too_large`. One whose process stopped starts over when its lease of 5 minutes ends, up to 5 times.
 - A report shows transactions, so reading it needs `mamori:decisions:read`.
 
@@ -77,4 +78,6 @@ same commit that changes the behavior.
 
 - The full request and the reservations of a decision are deleted after 90 days (`MAMORI_REQUEST_RETENTION`), once it is not open. The decision stays.
 - A counter is deleted 71 days after its period started, once nothing is reserved in it: 40 for the longest period and 31 for a transaction reported late.
+- A decision reads all the metadata and keeps only the keys that the version in force or the draft of its policy read. Of the others it keeps the names, up to 20, with the request, so they are deleted with it. A rule that goes through the whole map, as `metadata.exists(...)`, keeps every key.
+- The hash that recognizes a repeated request covers all the metadata, and stays with the decision. Somebody who reads the database and knows the rest of the request can find a short value, such as a document number, by trying them all.
 - No event has the accounts, the initiator or the metadata of a request. The reason of a review goes only to the audit trail, never to `mamori.review.v1`. `mamori.decision.v1` has only `deny` and `review`.

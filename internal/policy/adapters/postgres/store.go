@@ -36,12 +36,13 @@ func NewStore(db *pgstore.DB) *Store {
 }
 
 const (
-	policyColumns = `id, name, draft, draft_revision, published_version, published_revision, created_at, updated_at`
+	policyColumns = `id, name, draft, draft_revision, published_version, published_revision, created_at, updated_at, published_metadata`
 
-	insertPolicy = `INSERT INTO policies (tenant_id, ` + policyColumns + `)
-VALUES (current_setting('kumi.tenant_id')::uuid, $1, $2, $3, $4, $5, $6, $7, $8)`
+	insertPolicy = `INSERT INTO policies (tenant_id, ` + policyColumns + `, draft_metadata)
+VALUES (current_setting('kumi.tenant_id')::uuid, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`
 
-	updatePolicy = `UPDATE policies SET draft = $2, draft_revision = $3, published_version = $4, published_revision = $5, updated_at = $6
+	updatePolicy = `UPDATE policies SET draft = $2, draft_revision = $3, published_version = $4, published_revision = $5, updated_at = $6,
+published_metadata = $7, draft_metadata = $8
 WHERE id = $1`
 
 	insertVersion = `INSERT INTO policy_versions (tenant_id, policy_id, version, content, reverted_from, published_by, published_at)
@@ -65,7 +66,8 @@ func (s *Store) CreatePolicy(ctx context.Context, p domain.Policy) error {
 		return fmt.Errorf("policy: encode draft: %w", err)
 	}
 	return s.Write(ctx, "create_policy", func(ctx context.Context, tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, insertPolicy, p.ID, p.Name, draft, p.Revision, p.Version, p.PublishedRevision, p.CreatedAt, p.UpdatedAt)
+		_, err := tx.Exec(ctx, insertPolicy, p.ID, p.Name, draft, p.Revision, p.Version, p.PublishedRevision, p.CreatedAt, p.UpdatedAt,
+			toKeys(p.PublishedReads), toKeys(p.Draft.ReadMetadata()))
 		if pgtx.IsUniqueViolation(err) {
 			return errs.New(errcodes.AlreadyExists, "a policy with this name already exists")
 		}
@@ -94,15 +96,19 @@ type runFunc func(ctx context.Context, operation string, fn func(ctx context.Con
 func (s *Store) loadPolicy(ctx context.Context, operation string, run runFunc, sql string, id ids.UUID) (domain.Policy, error) {
 	var p domain.Policy
 	err := run(ctx, operation, func(ctx context.Context, tx pgx.Tx) error {
-		var draft []byte
+		var (
+			draft     []byte
+			published []string
+		)
 		row := tx.QueryRow(ctx, sql, id)
-		err := row.Scan(&p.ID, &p.Name, &draft, &p.Revision, &p.Version, &p.PublishedRevision, &p.CreatedAt, &p.UpdatedAt)
+		err := row.Scan(&p.ID, &p.Name, &draft, &p.Revision, &p.Version, &p.PublishedRevision, &p.CreatedAt, &p.UpdatedAt, &published)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return errs.New(errs.NotFound, "policy not found")
 		}
 		if err != nil {
 			return err
 		}
+		p.PublishedReads = toReads(published)
 		return json.Unmarshal(draft, &p.Draft)
 	})
 	if err != nil {
@@ -111,13 +117,30 @@ func (s *Store) loadPolicy(ctx context.Context, operation string, run runFunc, s
 	return p, nil
 }
 
+// toKeys is the column of the keys some rules read. NULL is every key.
+func toKeys(reads domain.MetadataReads) []string {
+	switch {
+	case reads.All:
+		return nil
+	case reads.Keys == nil:
+		return []string{}
+	default:
+		return reads.Keys
+	}
+}
+
+func toReads(keys []string) domain.MetadataReads {
+	return domain.MetadataReads{All: keys == nil, Keys: keys}
+}
+
 func (s *Store) SavePolicy(ctx context.Context, p domain.Policy) error {
 	draft, err := json.Marshal(p.Draft)
 	if err != nil {
 		return fmt.Errorf("policy: encode draft: %w", err)
 	}
 	return s.Write(ctx, "save_policy", func(ctx context.Context, tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, updatePolicy, p.ID, draft, p.Revision, p.Version, p.PublishedRevision, p.UpdatedAt)
+		_, err := tx.Exec(ctx, updatePolicy, p.ID, draft, p.Revision, p.Version, p.PublishedRevision, p.UpdatedAt,
+			toKeys(p.PublishedReads), toKeys(p.Draft.ReadMetadata()))
 		return err
 	})
 }

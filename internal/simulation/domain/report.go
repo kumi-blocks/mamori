@@ -20,10 +20,14 @@ const (
 
 // Report compares what the policy of the time said with what the draft says. Amounts of two assets never add up.
 type Report struct {
-	Decisions int64          `json:"decisions"`
-	Changed   int64          `json:"changed"`
-	Assets    []AssetReport  `json:"assets"`
-	Findings  []FindingCount `json:"findings"`
+	Decisions int64 `json:"decisions"`
+	Changed   int64 `json:"changed"`
+	// WithoutData are the decisions left out of the others: the draft reads metadata of them that was not kept, some of it
+	// under MissingKeys.
+	WithoutData int64          `json:"without_data"`
+	MissingKeys []string       `json:"missing_keys"`
+	Assets      []AssetReport  `json:"assets"`
+	Findings    []FindingCount `json:"findings"`
 }
 
 type AssetReport struct {
@@ -76,10 +80,13 @@ type assetTally struct {
 type tally struct {
 	assets   map[string]*assetTally
 	findings map[policyapi.Finding]int64
+	missing  map[string]bool
+	// withoutData counts the decisions with something missing.
+	withoutData int64
 }
 
 func newTally() tally {
-	return tally{assets: map[string]*assetTally{}, findings: map[policyapi.Finding]int64{}}
+	return tally{missing: map[string]bool{}, assets: map[string]*assetTally{}, findings: map[policyapi.Finding]int64{}}
 }
 
 func (t tally) add(past decisionapi.Past, simulated policyapi.Assessment) error {
@@ -112,6 +119,13 @@ func (t tally) add(past decisionapi.Past, simulated policyapi.Assessment) error 
 	return nil
 }
 
+func (t *tally) addMissing(keys []string) {
+	t.withoutData++
+	for _, key := range keys {
+		t.missing[key] = true
+	}
+}
+
 func (a *assetTally) keepLargest(change Change) {
 	at, _ := slices.BinarySearchFunc(a.largest, change, func(kept, added Change) int {
 		if kept.Amount >= added.Amount {
@@ -127,7 +141,8 @@ func (a *assetTally) keepLargest(change Change) {
 }
 
 func (t tally) build() Report {
-	out := Report{Assets: make([]AssetReport, 0, len(t.assets)), Findings: make([]FindingCount, 0, len(t.findings))}
+	out := Report{WithoutData: t.withoutData, MissingKeys: slices.AppendSeq([]string{}, maps.Keys(t.missing)), Assets: make([]AssetReport, 0, len(t.assets)), Findings: make([]FindingCount, 0, len(t.findings))}
+	slices.Sort(out.MissingKeys)
 	for _, name := range slices.Sorted(maps.Keys(t.assets)) {
 		asset := t.assets[name]
 		report := AssetReport{

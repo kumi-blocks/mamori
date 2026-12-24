@@ -22,7 +22,7 @@ func (Metadata) Schema(huma.Registry) *huma.Schema {
 	entries, valueLength := policyapi.MaxMetadataEntries, policyapi.MaxMetadataValueLength
 	return &huma.Schema{
 		Type:                 huma.TypeObject,
-		Description:          "What your rules need to know about the transaction, such as a risk score. Do not send personal data.",
+		Description:          "What your rules need to know about the transaction, such as a risk score. Do not send personal data. The rules read all of it, and only the keys that the policy or its draft read are kept.",
 		MaxProperties:        &entries,
 		AdditionalProperties: &huma.Schema{Type: huma.TypeString, MaxLength: &valueLength},
 	}
@@ -159,7 +159,9 @@ type DecisionRequest struct {
 	Source      *Party     `json:"source,omitempty"`
 	Destination *Party     `json:"destination,omitempty"`
 	Initiator   *Initiator `json:"initiator,omitempty"`
-	Metadata    *Metadata  `json:"metadata,omitempty"`
+	Metadata    *Metadata  `json:"metadata,omitempty" doc:"Only the keys that the policy or its draft read when it was decided"`
+	// DroppedMetadata has names, never values.
+	DroppedMetadata []string `json:"dropped_metadata,omitempty" doc:"Names of the first 20 keys that were sent, evaluated and not kept"`
 }
 
 type DecisionPage struct {
@@ -271,6 +273,9 @@ func toDetail(found domain.Reviewed) DecisionDetail {
 	if len(request.Metadata) > 0 {
 		metadata := Metadata(request.Metadata)
 		out.Request.Metadata = &metadata
+	}
+	if request.Dropped != nil {
+		out.Request.DroppedMetadata = request.Dropped.Names
 	}
 	return out
 }

@@ -177,7 +177,7 @@ components:
           additionalProperties:
             maxLength: 500
             type: string
-          description: What your rules need to know about the transaction, such as a risk score. Do not send personal data.
+          description: What your rules need to know about the transaction, such as a risk score. Do not send personal data. The rules read all of it, and only the keys that the policy or its draft read are kept.
           maxProperties: 50
           type: object
         operation:
@@ -292,7 +292,7 @@ components:
           additionalProperties:
             maxLength: 500
             type: string
-          description: What your rules need to know about the transaction, such as a risk score. Do not send personal data.
+          description: What your rules need to know about the transaction, such as a risk score. Do not send personal data. The rules read all of it, and only the keys that the policy or its draft read are kept.
           maxProperties: 50
           type: object
         occurred_at:
@@ -612,13 +612,18 @@ components:
       properties:
         destination:
           $ref: "#/components/schemas/Party"
+        dropped_metadata:
+          description: Names of the first 20 keys that were sent, evaluated and not kept
+          items:
+            type: string
+          type: array
         initiator:
           $ref: "#/components/schemas/Initiator"
         metadata:
           additionalProperties:
             maxLength: 500
             type: string
-          description: What your rules need to know about the transaction, such as a risk score. Do not send personal data.
+          description: Only the keys that the policy or its draft read when it was decided
           maxProperties: 50
           type: object
         source:
@@ -744,6 +749,21 @@ components:
       required:
         - id
       type: object
+    KeptMetadata:
+      additionalProperties: false
+      properties:
+        all:
+          description: A rule goes through the whole metadata, so every key is kept
+          type: boolean
+        keys:
+          description: The keys that the version in force or the draft read. The others are evaluated and not kept.
+          items:
+            type: string
+          type: array
+      required:
+        - all
+        - keys
+      type: object
     LimitBody:
       additionalProperties: false
       properties:
@@ -838,6 +858,8 @@ components:
         id:
           format: uuid
           type: string
+        kept_metadata:
+          $ref: "#/components/schemas/KeptMetadata"
         limits:
           description: Limits of the draft
           items:
@@ -869,6 +891,7 @@ components:
         - rules
         - limits
         - review_expires_in
+        - kept_metadata
         - id
         - name
         - revision
@@ -1088,7 +1111,7 @@ components:
           format: int64
           type: integer
         decisions:
-          description: Decisions made in the period, by the last attempt of each request
+          description: Decisions of the period that the draft could judge, by the last attempt of each request
           format: int64
           type: integer
         findings:
@@ -1096,9 +1119,20 @@ components:
           items:
             $ref: "#/components/schemas/FindingCount"
           type: array
+        missing_metadata:
+          description: Keys the draft reads that were not kept in some decision. They are kept from the moment the draft of the policy of the context reads them.
+          items:
+            type: string
+          type: array
+        without_data:
+          description: "Decisions of the period that are in no other number here: the draft reads metadata of them that was not kept. When it is not 0, the report is partial."
+          format: int64
+          type: integer
       required:
         - decisions
         - changed
+        - without_data
+        - missing_metadata
         - assets
         - findings
       type: object
@@ -1477,7 +1511,7 @@ components:
           additionalProperties:
             maxLength: 500
             type: string
-          description: What your rules need to know about the transaction, such as a risk score. Do not send personal data.
+          description: What your rules need to know about the transaction, such as a risk score. Do not send personal data. The rules read all of it, and only the keys that the policy or its draft read are kept.
           maxProperties: 50
           type: object
         operation:
@@ -4786,6 +4820,10 @@ paths:
                   value:
                     created_at: "2026-12-22T18:55:54.079Z"
                     id: 01993f1a-7b20-7c10-8a5e-1f6a2b3c4d01
+                    kept_metadata:
+                      all: false
+                      keys:
+                        - destination_risk
                     limits:
                       - asset: BRL
                         ceiling: "100000"
@@ -5080,6 +5118,10 @@ paths:
                   value:
                     created_at: "2026-12-22T18:55:54.079Z"
                     id: 01993f1a-7b20-7c10-8a5e-1f6a2b3c4d01
+                    kept_metadata:
+                      all: false
+                      keys:
+                        - destination_risk
                     limits:
                       - asset: BRL
                         ceiling: "100000"

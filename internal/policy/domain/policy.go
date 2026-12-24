@@ -19,8 +19,10 @@ type Policy struct {
 	Version  int64
 	// PublishedRevision is the draft revision the current version came from, 0 when it came from a revert.
 	PublishedRevision int64
-	CreatedAt         time.Time
-	UpdatedAt         time.Time
+	// PublishedReads is the metadata the version in force reads.
+	PublishedReads MetadataReads
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
 }
 
 type Version struct {
@@ -64,7 +66,7 @@ func (p *Policy) Publish(revision int64, by string, now time.Time) (Version, boo
 		return Version{}, false, err
 	}
 	p.Version++
-	p.PublishedRevision, p.UpdatedAt = revision, now
+	p.PublishedRevision, p.PublishedReads, p.UpdatedAt = revision, p.Draft.ReadMetadata(), now
 	return Version{PolicyID: p.ID, Number: p.Version, Content: p.Draft, PublishedBy: by, PublishedAt: now}, true, nil
 }
 
@@ -78,10 +80,16 @@ func (p *Policy) Revert(target Version, current int64, by string, now time.Time)
 		return Version{}, err
 	}
 	p.Version++
-	p.PublishedRevision, p.UpdatedAt = 0, now
+	p.PublishedRevision, p.PublishedReads, p.UpdatedAt = 0, target.Content.ReadMetadata(), now
 	return Version{
 		PolicyID: p.ID, Number: p.Version, Content: target.Content, RevertedFrom: target.Number, PublishedBy: by, PublishedAt: now,
 	}, nil
+}
+
+// ReadKeptMetadata is the metadata a decision of this policy keeps. The draft is there so that a new rule has a past to be
+// simulated on before it is published.
+func (p *Policy) ReadKeptMetadata() MetadataReads {
+	return p.PublishedReads.Join(p.Draft.ReadMetadata())
 }
 
 func refuseRevision(current int64) error {
@@ -157,4 +165,6 @@ type InForce struct {
 	Mode     Mode
 	PolicyID ids.UUID
 	Version  int64
+	// Keeps is the metadata that stays with the decision: what the version in force and the draft read.
+	Keeps MetadataReads
 }

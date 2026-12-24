@@ -84,8 +84,10 @@ type Request struct {
 	Destination Party             `json:"destination"`
 	InitiatorID string            `json:"initiator_id,omitempty"`
 	Metadata    map[string]string `json:"metadata,omitempty"`
-	ExpiresIn   time.Duration     `json:"expires_in"`
-	Unguarded   *Unguarded        `json:"unguarded,omitempty"`
+	// Dropped is the metadata that came and is not in Metadata anymore. Only a request read back has it.
+	Dropped   *policyapi.Dropped `json:"dropped,omitempty"`
+	ExpiresIn time.Duration      `json:"expires_in"`
+	Unguarded *Unguarded         `json:"unguarded,omitempty"`
 }
 
 // ToInput is what the rules read. The time is the server's: a caller says when only for what already happened, which
@@ -100,8 +102,15 @@ func (r Request) ToInput(now time.Time) policyapi.Input {
 	}
 	return policyapi.Input{
 		Context: r.Context, Operation: r.Operation, Asset: r.Asset, Amount: r.Amount, Source: r.Source.toFields(),
-		Destination: r.Destination.toFields(), Initiator: initiator, Metadata: r.Metadata, At: now,
+		Destination: r.Destination.toFields(), Initiator: initiator, Metadata: r.Metadata, Dropped: r.Dropped, At: now,
 	}
+}
+
+// Keep is the request as it is stored, with only the metadata some rule reads. It comes after Hash and the evaluation,
+// which take all of it.
+func (r Request) Keep(inForce policyapi.InForce) Request {
+	r.Metadata, r.Dropped = inForce.Keeps.Split(r.Metadata)
+	return r
 }
 
 // Hash tells one request from another under the same key. Encoding sorts the metadata, so its order does not matter.

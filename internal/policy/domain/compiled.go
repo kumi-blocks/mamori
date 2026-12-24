@@ -20,7 +20,9 @@ type Input struct {
 	Destination map[string]string
 	Initiator   map[string]string
 	Metadata    map[string]string
-	At          time.Time
+	// Dropped is the metadata that came and was not kept. Only a request read back has it.
+	Dropped *Dropped
+	At      time.Time
 }
 
 type FindingKind string
@@ -79,6 +81,7 @@ func (a *Assessment) Add(finding Finding) {
 type compiledRule struct {
 	Rule
 	program cel.Program
+	reads   MetadataReads
 }
 
 type compiledLimit struct {
@@ -97,11 +100,11 @@ type Compiled struct {
 func (c Content) Compile() (*Compiled, error) {
 	out := &Compiled{rules: make([]compiledRule, 0, len(c.Rules)), limits: make([]compiledLimit, 0, len(c.Limits)), reviewWindow: c.ReadReviewWindow()}
 	for _, rule := range c.Rules {
-		program, err := buildProgram(rule.Expression)
+		program, reads, err := buildProgram(rule.Expression)
 		if err != nil {
 			return nil, fmt.Errorf("compile rule %s: %w", rule.Code, err)
 		}
-		out.rules = append(out.rules, compiledRule{Rule: rule, program: program})
+		out.rules = append(out.rules, compiledRule{Rule: rule, program: program, reads: reads})
 	}
 	for _, limit := range c.Limits {
 		compiled, err := limit.compile()

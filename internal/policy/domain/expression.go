@@ -84,12 +84,13 @@ func compileExpression(expression string) (*cel.Env, *cel.Ast, error) {
 	return env, checked, nil
 }
 
-func buildProgram(expression string) (cel.Program, error) {
+func buildProgram(expression string) (cel.Program, MetadataReads, error) {
 	env, checked, err := compileExpression(expression)
 	if err != nil {
-		return nil, err
+		return nil, MetadataReads{}, err
 	}
-	return planProgram(env, checked)
+	program, err := planProgram(env, checked)
+	return program, readFields(checked).metadata(), err
 }
 
 // planProgram runs what is constant in the expression, so it refuses a constant that fails, such as int("a").
@@ -103,8 +104,7 @@ func checkExpression(rule Rule) string {
 	if err != nil {
 		return err.Error()
 	}
-	reads := fieldReader{}
-	reads.walk(checked.NativeRep().Expr())
+	reads := readFields(checked)
 	if err = errors.Join(reads.problems...); err != nil {
 		return err.Error()
 	}
@@ -127,8 +127,20 @@ func checkExpression(rule Rule) string {
 // fieldReader finds what an expression reads of the request. It lets source, destination and initiator be read only by
 // a known literal key.
 type fieldReader struct {
-	amount   bool
-	problems []error
+	amount       bool
+	allMetadata  bool
+	metadataKeys []string
+	problems     []error
+}
+
+func readFields(checked *cel.Ast) *fieldReader {
+	reads := &fieldReader{}
+	reads.walk(checked.NativeRep().Expr())
+	return reads
+}
+
+func (r *fieldReader) metadata() MetadataReads {
+	return MetadataReads{All: r.allMetadata, Keys: r.metadataKeys}
 }
 
 func (r *fieldReader) walk(e ast.Expr) {
@@ -187,20 +199,24 @@ func (r *fieldReader) walkCall(call ast.CallExpr) {
 
 func (r *fieldReader) readIdent(name string) {
 	name = strings.TrimPrefix(name, ".")
-	if name == varAmount {
-		r.amount = true
-	}
+	r.amount = r.amount || name == varAmount
+	r.allMetadata = r.allMetadata || name == varMetadata
 	if keys, ok := knownKeys[name]; ok {
 		r.problems = append(r.problems, fmt.Errorf("%s is read by one of its keys: %s", name, strings.Join(keys, ", ")))
 	}
 }
 
-// readKey answers whether operand is one of the maps with known keys, and refuses a key it does not have.
+// readKey answers whether operand is a map read by this one key, and refuses a key that a map with known keys does not
+// have.
 func (r *fieldReader) readKey(operand ast.Expr, key string) bool {
 	if operand.Kind() != ast.IdentKind {
 		return false
 	}
 	name := strings.TrimPrefix(operand.AsIdent(), ".")
+	if name == varMetadata {
+		r.metadataKeys = append(r.metadataKeys, key)
+		return true
+	}
 	keys, ok := knownKeys[name]
 	if !ok {
 		return false

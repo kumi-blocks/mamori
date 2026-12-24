@@ -13,7 +13,7 @@ import (
 	"github.com/kumi-blocks/mamori/internal/policy/policyapi"
 )
 
-const selectInForce = `SELECT c.mode, c.policy_id, p.published_version
+const selectInForce = `SELECT c.mode, c.policy_id, p.published_version, p.published_metadata, p.draft_metadata
 FROM contexts c JOIN policies p ON p.tenant_id = c.tenant_id AND p.id = c.policy_id
 WHERE c.name = $1`
 
@@ -41,10 +41,12 @@ func NewCompiledPolicies(size int) (*CompiledPolicies, error) {
 
 func (c *CompiledPolicies) QueueInForce(batch *pgx.Batch, name string, out *policyapi.InForce) {
 	batch.Queue(selectInForce, name).QueryRow(func(row pgx.Row) error {
-		err := row.Scan(&out.Mode, &out.PolicyID, &out.Version)
+		var published, draft []string
+		err := row.Scan(&out.Mode, &out.PolicyID, &out.Version, &published, &draft)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
+		out.Keeps = toReads(published).Join(toReads(draft))
 		return err
 	})
 }

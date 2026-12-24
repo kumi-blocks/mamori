@@ -35,6 +35,7 @@ createPolicy:
           rules: *rules
           limits: *limits
           review_expires_in: 86400
+          kept_metadata: {all: false, keys: [destination_risk]}
 getPolicy:
   responses:
     '200':

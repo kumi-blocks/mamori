@@ -15,6 +15,7 @@ type (
 	Charge      = domain.Charge
 	Compiled    = domain.Compiled
 	Content     = domain.Content
+	Dropped     = domain.Dropped
 	Effect      = domain.Effect
 	Finding     = domain.Finding
 	FindingKind = domain.FindingKind

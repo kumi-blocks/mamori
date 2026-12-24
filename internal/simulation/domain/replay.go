@@ -118,6 +118,18 @@ func (r *Replay) run(isDue func(at time.Time) bool) error {
 func (r *Replay) decide(past decisionapi.Past) error {
 	assessment := r.compiled.Evaluate(past.Input)
 	charges := assessment.Charges
+	inRange := !past.Input.At.Before(r.from) && past.Input.At.Before(r.to)
+	if keys, missing := r.compiled.FindMissing(past.Input); missing {
+		// Nobody knows what the draft would say, so the limits take what happened.
+		if len(charges) > 0 && (!r.enforce || past.Outcome == policyapi.EffectAllow) {
+			r.counters.addAll(charges, past.Input.Amount, 1)
+			r.follow(past, charges)
+		}
+		if inRange {
+			r.tally.addMissing(keys)
+		}
+		return nil
+	}
 	if !r.enforce || assessment.Verdict != policyapi.EffectDeny {
 		for _, charge := range charges {
 			if r.counters.read(charge) > charge.Ceiling-charge.Value {
@@ -129,7 +141,7 @@ func (r *Replay) decide(past decisionapi.Past) error {
 		r.counters.addAll(charges, past.Input.Amount, 1)
 		r.follow(past, charges)
 	}
-	if past.Input.At.Before(r.from) || !past.Input.At.Before(r.to) {
+	if !inRange {
 		return nil
 	}
 	return r.tally.add(past, assessment)

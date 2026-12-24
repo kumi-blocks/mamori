@@ -66,7 +66,7 @@ func (c *Commands) saveUnguarded(ctx context.Context, decision *domain.Decision,
 	}
 	hold := domain.Hold{Reservations: domain.ToReservations(assessment.Charges), Bound: domain.BoundNone, Used: true}
 	decision.RecordUnguarded(inForce, assessment, now)
-	results, err := c.store.CreateDecision(ctx, *decision, request, hold)
+	results, err := c.store.CreateDecision(ctx, *decision, request.Keep(inForce), hold)
 	if err != nil {
 		return nil, err
 	}
