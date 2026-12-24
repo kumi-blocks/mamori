@@ -317,7 +317,7 @@ func report(t *testing.T, admin *pgx.Conn, scenarios []*scenario, shares []float
 	t.Helper()
 	var out strings.Builder
 	fmt.Fprintf(&out, "## Carga: decidir e confirmar\n\nMediana de %d rodadas de %s [mínimo a máximo]. Pool de %d conexões, fsync ligado.\n\n", loadRounds, loadDuration, loadConns)
-	out.WriteString("| Cenário | Carga | Transações/s | Decidir p50 (ms) | Decidir p99 (ms) | Confirmar p99 (ms) | CPU da máquina | Esperas das conexões |\n|---|---|---|---|---|---|---|---|\n")
+	out.WriteString("| Cenário | Carga | Transações/s | Decidir p50 (ms) | Decidir p95 (ms) | Decidir p99 (ms) | Confirmar p95 (ms) | Confirmar p99 (ms) | CPU da máquina | Esperas das conexões |\n|---|---|---|---|---|---|---|---|---|---|\n")
 	for _, s := range scenarios {
 		writeRow(&out, s.name, fmt.Sprintf("teto, %d chamadores", loadCallers), s.closed)
 		for _, share := range shares {
@@ -371,8 +371,9 @@ func writeRow(out *strings.Builder, name, load string, runs []run) {
 		return describe(runs, "%.1f", func(r run) float64 { return readQuantile(latencies(r), q) })
 	}
 	decide, confirm := func(r run) []time.Duration { return r.decide }, func(r run) []time.Duration { return r.confirm }
-	fmt.Fprintf(out, "| %s | %s | %s | %s | %s | %s | %.0f%% | %s |\n", name, load,
-		describe(runs, "%.0f", func(r run) float64 { return r.perSecond }), quantile(decide, 0.5), quantile(decide, 0.99), quantile(confirm, 0.99),
+	fmt.Fprintf(out, "| %s | %s | %s | %s | %s | %s | %s | %s | %.0f%% | %s |\n", name, load,
+		describe(runs, "%.0f", func(r run) float64 { return r.perSecond }), quantile(decide, 0.5), quantile(decide, 0.95), quantile(decide, 0.99),
+		quantile(confirm, 0.95), quantile(confirm, 0.99),
 		100*readMedian(runs, func(r run) float64 { return r.hostBusy }), describeWaits(runs))
 }
 

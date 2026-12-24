@@ -96,6 +96,21 @@ make run
 | `make test-load` | a decisão sob carga: transações por segundo e latência, com e sem disputa por um contador |
 | `make lint` | gofmt, `go vet`, golangci-lint, Squawk nas migrações e vacuum no contrato |
 
+### Carga
+
+`make test-load` decide e confirma num Postgres com `fsync` ligado, com 32 chamadores em laço (o teto) e depois a 50% e 80% desse teto. `make test-load LOAD_NETWORK=1ms` roda só com 1 ms de ida e volta de rede até o banco; `0s`, só sem ela.
+
+**Medição de 2026-12-24**, no `e1c16b1` (container de nuvem compartilhado, 4 CPUs, pool de 10, 1 ms de rede). Mediana de 6 execuções, cada uma com 3 rodadas de 5 s, e taxas fixas perto de metade do teto:
+
+| Limite | Carga | Transações/s | Decidir p50 (ms) | Decidir p95 (ms) | Decidir p99 (ms) |
+|---|---|---|---|---|---|
+| por conta | teto | 444 | 35,3 | 41,6 | 45,1 |
+| por conta | 240/s | 239 | 11,1 | 13,7 | 14,9 |
+| do contexto inteiro | teto | 184 | 85,1 | 150,7 | 198,7 |
+| do contexto inteiro | 100/s | 100 | 11,6 | 14,6 | 15,9 |
+
+A mesma versão variou até 14% no teto entre execuções. Para comparar duas versões, alterne-as na mesma máquina, com pelo menos 5 execuções de cada e nada mais rodando.
+
 Antes de todo push na `develop` que mude mais que Markdown, rode `make pre-push` com o Docker de pé, já com o `git pull --rebase` feito. Se a `develop` andar durante a rodada, faça o rebase e repita só quando os commits novos mexerem no código que a sua mudança usa ou altera. Ele roda o mesmo que o CI e mais as suítes que precisam de Docker (`make test-integration`). Essas o CI não roda, para poupar os minutos do Actions: o `integration.yml` só sobe à mão (`workflow_dispatch`). O `pre-push` também falha quando o código alcança uma vulnerabilidade publicada (`make vuln`, com o govulncheck) ou quando um commit novo traz um segredo (`make secrets`, com o gitleaks).
 
 O `make contract-gate`, que o `pre-push` roda, compara o contrato com o da `develop` remota e recusa a quebra sem motivo. O motivo vai no fim da mensagem do commit que quebra: `Api-Breaking: <motivo>`.
