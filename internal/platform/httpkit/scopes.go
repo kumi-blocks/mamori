@@ -7,8 +7,9 @@ import (
 )
 
 const (
-	scopesKey = "x-kumi-scopes"
-	module    = "mamori"
+	scopesKey  = "x-kumi-scopes"
+	serviceKey = "x-kumi-service"
+	module     = "mamori"
 
 	MarkMoney    = "money"
 	MarkStepUp   = auth.MarkStepUp
@@ -35,7 +36,8 @@ type PageLabel struct {
 var (
 	customerCallers = []auth.Caller{auth.CallerPerson, auth.CallerApp}
 	peopleOnly      = []auth.Caller{auth.CallerPerson}
-	appsOnly        = []auth.Caller{auth.CallerApp}
+	// decisionCallers has Kura, which acts in a tenant through the connection its people made (ADR 43 section 7).
+	decisionCallers = []auth.Caller{auth.CallerApp, "service:kura"}
 )
 
 var (
@@ -67,7 +69,7 @@ var declaredScopes = ScopeBlock{Module: module, Scopes: []ScopeDeclaration{
 		Description: "Read decisions and what was asked in each one",
 	},
 	{
-		Name: ScopeDecisionsWrite, Label: pageDecisions, Callers: appsOnly, Tenant: auth.ReachOwn,
+		Name: ScopeDecisionsWrite, Label: pageDecisions, Callers: decisionCallers, Tenant: auth.ReachOwn,
 		Description: "Ask for decisions, confirm and release them", Marks: []string{MarkMoney},
 	},
 	{

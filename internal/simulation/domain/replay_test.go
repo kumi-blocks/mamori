@@ -69,6 +69,8 @@ func TestTheLimitsFollowWhatHappened(t *testing.T) {
 	again.AskedAt = at(-10)
 	approved := pastOf(at(0), 150)
 	approved.Verdict = policyapi.EffectReview
+	unguarded := approved
+	unguarded.Unguarded = true
 	advised := approved
 	advised.Mode = policyapi.ModeAdvisory
 
@@ -91,6 +93,7 @@ func TestTheLimitsFollowWhatHappened(t *testing.T) {
 		{"a later attempt counts when it was made", day("deny"), "enforce", []decisionapi.Past{again, pastOf(at(1), 100)}, 1},
 		{"an approved review uses the limit", day("review"), "enforce", []decisionapi.Past{approved, pastOf(at(1), 1)}, 1},
 		{"one nobody approved does not", day("review"), "enforce", []decisionapi.Past{advised, pastOf(at(1), 1)}, 0},
+		{"nor does one that happened without a decision", day("review"), "enforce", []decisionapi.Past{unguarded, pastOf(at(1), 1)}, 0},
 		{"another day starts from zero", day("deny"), "enforce", []decisionapi.Past{pastOf(at(0), 100), pastOf(at(24*60), 100)}, 0},
 		{"the month was already used", limitOf(domain.PeriodMonth, 100, "deny"), "enforce", []decisionapi.Past{pastOf(at(-24*60*10), 100), pastOf(at(0), 1)}, 1},
 	}

@@ -46,6 +46,8 @@ const (
 type Hold struct {
 	Reservations []Reservation
 	Bound        Bound
+	// Used counts it as confirmed at once, for a transaction that already happened. It needs BoundNone.
+	Used bool
 }
 
 // ReadBound is the most the counter of r may reach with it.
@@ -78,6 +80,9 @@ type Store interface {
 	// accepted, ReviseAttempt has to correct what was written.
 	CreateDecision(ctx context.Context, decision Decision, request Request, hold Hold) ([]Reserved, error)
 	SaveAttempt(ctx context.Context, decision Decision, request Request, hold Hold) ([]Reserved, error)
+	// TakeBack takes the reservations of an attempt that gives way out of the counters. next is what the new attempt will
+	// ask for: the counters of both are locked here, in order.
+	TakeBack(ctx context.Context, contextName string, held, next []Reservation) error
 	// ReviseAttempt writes the answer the counters changed. When it is not an allow anymore, the attempt holds nothing:
 	// the reservations in accepted leave the counters.
 	ReviseAttempt(ctx context.Context, decision Decision, accepted []Reservation) error

@@ -47,7 +47,8 @@ that fails validation is `401` `KUMI-0002`. Each operation needs one scope, in i
 requirement; without it the answer is `403` `KUMI-0004`. The `x-kumi-scopes` block at the root
 of this document declares every scope with who may call it (`callers`) and its marks:
 
-- `money` (`mamori:decisions:write`): only an app, with a DPoP-bound token (RFC 9449).
+- `money` (`mamori:decisions:write`): only an app, or Kura through the connection your people
+  made, with a DPoP-bound token (RFC 9449).
 - `fresh_mfa` (`mamori:policies:publish`): only a person who signed in with a second factor in
   the last 10 minutes.
 - `step_up` (`mamori:policies:write`, `mamori:reviews:write`): a token issued to a person

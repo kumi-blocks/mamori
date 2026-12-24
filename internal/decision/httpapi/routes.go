@@ -39,11 +39,36 @@ func (r *Routes) createDecision(ctx context.Context, in *createDecisionInput) (*
 		return nil, err
 	}
 	request.ExpiresIn = time.Duration(in.Body.ExpiresIn) * time.Second
-	out, err := r.commands.Decide(ctx, command.DecideInput{Key: domain.Key{ClientID: clientID, Value: in.IdempotencyKey}, Request: request})
+	return r.toDecisionOutput(r.commands.Decide(ctx, command.DecideInput{
+		Key: domain.Key{ClientID: clientID, Value: in.IdempotencyKey}, Request: request, Service: readService(ctx),
+	}))
+}
+
+func (r *Routes) createUnguardedDecision(ctx context.Context, in *createUnguardedInput) (*createDecisionOutput, error) {
+	clientID, err := readClientID(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return &createDecisionOutput{IdempotentReplayed: httpkit.MarkReplayed(out.Replayed), Body: r.toAnswer(out.Decision)}, nil
+	request, err := readTransaction(in.Body.Transaction)
+	if err != nil {
+		return nil, err
+	}
+	request.ExpiresIn = 0
+	request.Unguarded = &domain.Unguarded{
+		OccurredAt: in.Body.OccurredAt.UTC().Truncate(time.Microsecond), Reason: domain.UnguardedReason(in.Body.Reason),
+	}
+	return r.toDecisionOutput(r.commands.RecordUnguarded(ctx, command.DecideInput{
+		Key: domain.Key{ClientID: clientID, Value: in.IdempotencyKey}, Request: request, Service: readService(ctx),
+	}))
+}
+
+func (r *Routes) toDecisionOutput(out command.DecideOutput, err error) (*createDecisionOutput, error) {
+	if err != nil {
+		return nil, err
+	}
+	answer := r.toAnswer(out.Decision)
+	answer.OtherRequest = out.OtherRequest
+	return &createDecisionOutput{IdempotentReplayed: httpkit.MarkReplayed(out.Replayed), Body: answer}, nil
 }
 
 func (r *Routes) confirmDecision(ctx context.Context, in *confirmDecisionInput) (*output[DecisionAnswer], error) {
@@ -95,7 +120,7 @@ func (r *Routes) createEvaluation(ctx context.Context, in *createEvaluationInput
 	if err != nil {
 		return nil, err
 	}
-	evaluation, err := r.commands.Evaluate(ctx, request)
+	evaluation, err := r.commands.Evaluate(ctx, request, readService(ctx))
 	if err != nil {
 		return nil, err
 	}
@@ -183,4 +208,14 @@ func readClientID(ctx context.Context) (string, error) {
 		return "", errs.New(errs.Unauthenticated, "")
 	}
 	return claims.ClientID, nil
+}
+
+// readService is the service of Kumi that calls, as kumi-auth tells it, or empty for an app. It names whose contexts the
+// request may use; who may call the route is in the scope.
+func readService(ctx context.Context) string {
+	name, ok := auth.ReadCallingService(ctx)
+	if !ok {
+		return ""
+	}
+	return name
 }

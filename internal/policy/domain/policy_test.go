@@ -62,7 +62,31 @@ func TestBindIsGuardedAndConverges(t *testing.T) {
 	if _, _, err = bound.Bind(policyID, ModeEnforce, 0, now); !errs.HasCode(err, errcodes.RevisionMismatch) {
 		t.Fatalf("a bind over an unseen change = %v, want a mismatch", err)
 	}
-	if err = CheckContext("kura:ledger"); !errs.HasCode(err, errcodes.ContextReserved) {
-		t.Fatalf("a ledger context = %v, want it refused", err)
+}
+
+func TestAContextTakesOnlyItsOwner(t *testing.T) {
+	const ledger = "kura:01993f1a-7b20-7c10-8a5e-1f6a2b3c4d01"
+	for _, tc := range []struct {
+		context, service string
+		named, used      bool
+	}{
+		{"pix", "", true, true},
+		{"kurant", "", true, true},
+		{"pix", "kura", true, false},
+		{ledger, "kura", true, true},
+		{ledger, "", true, false},
+		{ledger, "kanri", true, false},
+		{"kura:main", "kura", false, false},
+		{"kura:", "kura", false, false},
+		{"kura:01993F1A-7B20-7C10-8A5E-1F6A2B3C4D01", "kura", false, false},
+		{"kura:01993f1a7b207c108a5e1f6a2b3c4d01", "kura", false, false},
+	} {
+		if err := CheckContextName(tc.context); (err == nil) != tc.named {
+			t.Errorf("name %s = %v, want accepted %v", tc.context, err, tc.named)
+		}
+		err := CheckContextOwner(tc.context, tc.service)
+		if (err == nil) != tc.used || (err != nil && !errs.HasCode(err, errcodes.ContextReserved)) {
+			t.Errorf("%s by %q = %v, want accepted %v", tc.context, tc.service, err, tc.used)
+		}
 	}
 }

@@ -4,11 +4,14 @@ import (
 	"bytes"
 	"flag"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"testing"
 
 	"github.com/kumi-blocks/libs/kumi-auth/go/auth"
 	"github.com/kumi-blocks/libs/kumi-openapi/go/apierr"
+	"github.com/kumi-blocks/libs/kumi-ratelimit/go/ratelimit"
 	"github.com/kumi-blocks/libs/kumi-testkit/go/authtest"
 	"github.com/kumi-blocks/libs/kumi-testkit/go/tenanttest"
 	"go.yaml.in/yaml/v3"
@@ -94,6 +97,32 @@ func TestOnlyKumiAuthTellsCallersApart(t *testing.T) {
 	}
 	for _, finding := range findings {
 		t.Error(finding)
+	}
+}
+
+// TestTheAppsOfATenantDoNotUseUpWhatTheKuraNeeds follows ADR 43 section 5: Kura has a bucket of its own.
+func TestTheAppsOfATenantDoNotUseUpWhatTheKuraNeeds(t *testing.T) {
+	limit, closeLimiter, err := NewRateLimit(ratelimit.Config{Backend: ratelimit.BackendMemory, DefaultPlan: "default", DefaultRPS: 1, DefaultBurst: 2, MaxEntries: 10}, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(closeLimiter)
+	handler := limit(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }))
+	tenant := tenanttest.NewContext(tenanttest.NewTenant())
+	count := func(caller auth.Caller) int {
+		served := 0
+		for range 20 {
+			rec := httptest.NewRecorder()
+			ctx := auth.WithClaims(tenant, auth.Claims{Caller: caller})
+			handler.ServeHTTP(rec, httptest.NewRequestWithContext(ctx, http.MethodPost, "/mamori/v1/decisions", nil))
+			if rec.Code == http.StatusOK {
+				served++
+			}
+		}
+		return served
+	}
+	if apps, kura := count(auth.CallerApp), count("service:kura"); apps < 2 || apps > 3 || kura < 3*2 || kura > 3*3 {
+		t.Fatalf("the apps got %d requests and then Kura %d, want about 2 and 6", apps, kura)
 	}
 }
 

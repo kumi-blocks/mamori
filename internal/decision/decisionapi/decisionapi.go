@@ -19,10 +19,10 @@ const (
 	StatusExpired   = domain.StatusExpired
 )
 
-// Past is the last attempt of a request. Input.At is when it was decided.
+// Past is the last attempt of a request. Input.At is when it was decided, or when it happened if nobody asked before.
 type Past struct {
 	ID ids.UUID
-	// AskedAt is when the request came first. It is never after Input.At.
+	// AskedAt is when the request came first. It is after Input.At only for an unguarded transaction.
 	AskedAt         time.Time
 	Input           policyapi.Input
 	Mode            policyapi.Mode
@@ -33,11 +33,12 @@ type Past struct {
 	ConfirmedAmount *int64
 	ExpiresAt       *time.Time
 	SettledAt       *time.Time
+	Unguarded       bool
 }
 
 // WasApproved is true when a person let it go on. Without enforce the app goes on whatever the policy says.
 func (p Past) WasApproved() bool {
-	return p.Mode == policyapi.ModeEnforce && p.Verdict == policyapi.EffectReview && p.Outcome == policyapi.EffectAllow
+	return !p.Unguarded && p.Mode == policyapi.ModeEnforce && p.Verdict == policyapi.EffectReview && p.Outcome == policyapi.EffectAllow
 }
 
 // Position is where a reading of the history stopped.

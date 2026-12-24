@@ -264,6 +264,65 @@ components:
         - context
         - from
       type: object
+    CreateUnguardedRequest:
+      additionalProperties: false
+      properties:
+        amount:
+          description: Positive 64-bit integer in the asset's minor unit
+          examples:
+            - "15000"
+          pattern: ^[1-9][0-9]*$
+          type: string
+        asset:
+          examples:
+            - BRL
+          pattern: ^[A-Z][A-Z0-9]{1,15}$
+          type: string
+        context:
+          description: The flow this transaction belongs to. It chooses the policy.
+          examples:
+            - pix-out
+          pattern: ^[a-z0-9][a-z0-9_.:-]{0,127}$
+          type: string
+        destination:
+          $ref: "#/components/schemas/Party"
+        initiator:
+          $ref: "#/components/schemas/Initiator"
+        metadata:
+          additionalProperties:
+            maxLength: 500
+            type: string
+          description: What your rules need to know about the transaction, such as a risk score. Do not send personal data.
+          maxProperties: 50
+          type: object
+        occurred_at:
+          description: When the transaction happened, in the last 31 days. It counts in the limits of that moment.
+          format: date-time
+          type: string
+        operation:
+          description: Your name for the kind of transaction
+          examples:
+            - transfer
+          pattern: ^[a-z0-9][a-z0-9_.:-]{0,63}$
+          type: string
+        reason:
+          description: "Why nobody asked before. `observed`: you only report, to try a policy. `unavailable`: you went on without an answer. `superseded`: the decision gave way to another request of the same key."
+          enum:
+            - observed
+            - unavailable
+            - superseded
+          type: string
+        source:
+          $ref: "#/components/schemas/Party"
+          description: Where the money leaves. Limits per account and per group count it.
+      required:
+        - occurred_at
+        - reason
+        - context
+        - operation
+        - asset
+        - amount
+      type: object
     DecisionAnswer:
       additionalProperties: false
       properties:
@@ -294,6 +353,9 @@ components:
             - advisory
             - enforce
           type: string
+        other_request:
+          description: "true when this is the answer to another request that came before with the same key, and nothing was decided about the one you sent: use another key. Only a service of Kumi gets it."
+          type: boolean
         outcome:
           description: "The only field to obey. `allow`: go on, then confirm or release. `deny` and `review`: do not go on. `settled`: this transaction was already confirmed. `none`: nothing is reserved anymore, so ask again with the same key."
           enum:
@@ -406,6 +468,9 @@ components:
             - released
             - expired
           type: string
+        unguarded:
+          $ref: "#/components/schemas/Unguarded"
+          description: Present when the transaction happened without a decision
         verdict:
           description: What the policy said
           enum:
@@ -513,6 +578,9 @@ components:
             - released
             - expired
           type: string
+        unguarded:
+          $ref: "#/components/schemas/Unguarded"
+          description: Present when the transaction happened without a decision
         verdict:
           description: What the policy said
           enum:
@@ -1160,6 +1228,9 @@ components:
             - released
             - expired
           type: string
+        unguarded:
+          $ref: "#/components/schemas/Unguarded"
+          description: Present when the transaction happened without a decision
         verdict:
           description: What the policy said
           enum:
@@ -1424,6 +1495,23 @@ components:
         - asset
         - amount
       type: object
+    Unguarded:
+      additionalProperties: false
+      properties:
+        occurred_at:
+          description: When the caller says it happened. Mamori learned of it at the created_at of the decision.
+          format: date-time
+          type: string
+        reason:
+          enum:
+            - observed
+            - unavailable
+            - superseded
+          type: string
+      required:
+        - occurred_at
+        - reason
+      type: object
     UpdateDraftRequest:
       additionalProperties: false
       properties:
@@ -1562,7 +1650,8 @@ info:
     requirement; without it the answer is `403` `KUMI-0004`. The `x-kumi-scopes` block at the root
     of this document declares every scope with who may call it (`callers`) and its marks:
 
-    - `money` (`mamori:decisions:write`): only an app, with a DPoP-bound token (RFC 9449).
+    - `money` (`mamori:decisions:write`): only an app, or Kura through the connection your people
+      made, with a DPoP-bound token (RFC 9449).
     - `fresh_mfa` (`mamori:policies:publish`): only a person who signed in with a second factor in
       the last 10 minutes.
     - `step_up` (`mamori:policies:write`, `mamori:reviews:write`): a token issued to a person
@@ -1812,7 +1901,8 @@ paths:
         published (`MAMORI-0005`). `revision` is the one you read, or 0 for a new context; when it changed since then,
         the answer is `409` `MAMORI-0003`. Repeating the same change answers the same context.
 
-        Names that start with `kura:` are reserved (`MAMORI-0006`).
+        `kura:<ledger id>` is the context of a ledger of Kura, which only Kura asks about. Any other name that starts with
+        `kura:` is `422` `MAMORI-0006`.
       operationId: putContext
       parameters:
         - in: path
@@ -2375,6 +2465,8 @@ paths:
         | confirmed | `settled` |
 
         The same key with another request is `422` `KUMI-0008`. The key belongs to your app: another app may use the same.
+        For a service of Kumi, as Kura, the new request takes the place of a reserved one, with a higher `attempt`. A
+        decision that is denied, in review or confirmed answers what it already said, with `other_request` true.
 
         A `503` `KUMI-0015` says nothing about the transaction: do not go on, and repeat the request with the same key.
 
@@ -2739,6 +2831,330 @@ paths:
         - MAMORI-0006
         - MAMORI-0007
         - MAMORI-0010
+      x-kumi-service: "It answers only about the transaction the caller describes: the outcome, the policy and the codes that matched."
+      x-kumi-surface: write
+  /mamori/v1/decisions/unguarded:
+    post:
+      description: |-
+        Counts the transaction in the limits, past their ceiling, and records in `verdict` what the policy would have said.
+        It allows nothing: the money already moved. The decision is born confirmed, with `outcome` `settled`.
+
+        The limits and the rules follow `occurred_at`, from 31 days ago until now. A report that comes a day late counts on
+        the day of the transaction.
+
+        Send the id of the transaction as the `Idempotency-Key`: repeating the report counts nothing. The same key with
+        another request is `422` `KUMI-0008`.
+      operationId: createUnguardedDecision
+      parameters:
+        - description: The id of the transaction, the same in every retry.
+          in: header
+          name: Idempotency-Key
+          required: true
+          schema:
+            description: The id of the transaction, the same in every retry.
+            maxLength: 255
+            minLength: 1
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateUnguardedRequest"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DecisionAnswer"
+          description: The decision, confirmed
+          headers:
+            Idempotent-Replayed:
+              schema:
+                description: "true when nothing was evaluated: the key already had this answer."
+                type: boolean
+            RateLimit:
+              description: Remaining requests and seconds to the reset of the tenant's quota (IETF RateLimit header fields draft).
+              schema:
+                type: string
+            RateLimit-Policy:
+              description: The tenant's quota (IETF RateLimit header fields draft).
+              schema:
+                type: string
+        "400":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0001:
+                  summary: Validation failed
+                  value:
+                    code: KUMI-0001
+                    status: 400
+                    title: Validation failed
+                    type: https://kumi.dev/errors/KUMI-0001
+                KUMI-0007:
+                  summary: Idempotency-Key header is required
+                  value:
+                    code: KUMI-0007
+                    status: 400
+                    title: Idempotency-Key header is required
+                    type: https://kumi.dev/errors/KUMI-0007
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0001
+                          - KUMI-0007
+                        type: string
+                    type: object
+          description: Bad Request
+        "401":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0002:
+                  summary: Unauthenticated
+                  value:
+                    code: KUMI-0002
+                    status: 401
+                    title: Unauthenticated
+                    type: https://kumi.dev/errors/KUMI-0002
+                KUMI-0013:
+                  summary: Tenant not resolved
+                  value:
+                    code: KUMI-0013
+                    status: 401
+                    title: Tenant not resolved
+                    type: https://kumi.dev/errors/KUMI-0013
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0002
+                          - KUMI-0013
+                        type: string
+                    type: object
+          description: Unauthorized
+          headers:
+            WWW-Authenticate:
+              description: "`DPoP error=\"invalid_token\"` when the token is not bound to a key or is sent as `Bearer`; `DPoP error=\"invalid_dpop_proof\"` when the `DPoP` proof is missing, signed for another method, URL or origin, or replayed; `DPoP error=\"insufficient_user_authentication\"` (RFC 9470) when a token issued to a person has no `mfa` in `amr`."
+              schema:
+                type: string
+        "403":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0003:
+                  summary: Module not contracted
+                  value:
+                    code: KUMI-0003
+                    status: 403
+                    title: Module not contracted
+                    type: https://kumi.dev/errors/KUMI-0003
+                KUMI-0004:
+                  summary: Insufficient scope
+                  value:
+                    code: KUMI-0004
+                    status: 403
+                    title: Insufficient scope
+                    type: https://kumi.dev/errors/KUMI-0004
+                KUMI-0016:
+                  summary: Usage limit reached
+                  value:
+                    code: KUMI-0016
+                    status: 403
+                    title: Usage limit reached
+                    type: https://kumi.dev/errors/KUMI-0016
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0003
+                          - KUMI-0004
+                          - KUMI-0016
+                        type: string
+                    type: object
+          description: Forbidden
+        "409":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0006:
+                  summary: Conflict
+                  value:
+                    code: KUMI-0006
+                    status: 409
+                    title: Conflict
+                    type: https://kumi.dev/errors/KUMI-0006
+                KUMI-0009:
+                  summary: Request with this Idempotency-Key is in progress
+                  value:
+                    code: KUMI-0009
+                    status: 409
+                    title: Request with this Idempotency-Key is in progress
+                    type: https://kumi.dev/errors/KUMI-0009
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0006
+                          - KUMI-0009
+                        type: string
+                    type: object
+          description: Conflict
+        "422":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0008:
+                  summary: Idempotency-Key reused with a different request
+                  value:
+                    code: KUMI-0008
+                    status: 422
+                    title: Idempotency-Key reused with a different request
+                    type: https://kumi.dev/errors/KUMI-0008
+                MAMORI-0006:
+                  summary: Context reserved
+                  value:
+                    code: MAMORI-0006
+                    status: 422
+                    title: Context reserved
+                    type: https://kumi.dev/errors/MAMORI-0006
+                MAMORI-0007:
+                  summary: Context without a policy
+                  value:
+                    code: MAMORI-0007
+                    status: 422
+                    title: Context without a policy
+                    type: https://kumi.dev/errors/MAMORI-0007
+                MAMORI-0010:
+                  summary: Amount overflow
+                  value:
+                    code: MAMORI-0010
+                    status: 422
+                    title: Amount overflow
+                    type: https://kumi.dev/errors/MAMORI-0010
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0008
+                          - MAMORI-0006
+                          - MAMORI-0007
+                          - MAMORI-0010
+                        type: string
+                    type: object
+          description: Unprocessable Entity
+        "429":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0012:
+                  summary: Quota exceeded
+                  value:
+                    code: KUMI-0012
+                    status: 429
+                    title: Quota exceeded
+                    type: https://kumi.dev/errors/KUMI-0012
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0012
+                        type: string
+                    type: object
+          description: Too Many Requests
+          headers:
+            RateLimit:
+              description: Remaining requests and seconds to the reset of the tenant's quota (IETF RateLimit header fields draft).
+              schema:
+                type: string
+            RateLimit-Policy:
+              description: The tenant's quota (IETF RateLimit header fields draft).
+              schema:
+                type: string
+            Retry-After:
+              description: Seconds to wait before retrying.
+              schema:
+                type: integer
+        "500":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0014:
+                  summary: Internal error
+                  value:
+                    code: KUMI-0014
+                    status: 500
+                    title: Internal error
+                    type: https://kumi.dev/errors/KUMI-0014
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0014
+                        type: string
+                    type: object
+          description: Internal Server Error
+        "503":
+          content:
+            application/problem+json:
+              examples:
+                KUMI-0015:
+                  summary: Service unavailable
+                  value:
+                    code: KUMI-0015
+                    status: 503
+                    title: Service unavailable
+                    type: https://kumi.dev/errors/KUMI-0015
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/Problem"
+                  - properties:
+                      code:
+                        enum:
+                          - KUMI-0015
+                        type: string
+                    type: object
+          description: Service Unavailable
+      security:
+        - dpopAuth:
+            - mamori:decisions:write
+      summary: Report a transaction that happened without a decision
+      tags:
+        - decisions
+      x-kumi-error-codes:
+        - KUMI-0001
+        - KUMI-0002
+        - KUMI-0003
+        - KUMI-0004
+        - KUMI-0006
+        - KUMI-0007
+        - KUMI-0008
+        - KUMI-0009
+        - KUMI-0012
+        - KUMI-0013
+        - KUMI-0014
+        - KUMI-0015
+        - KUMI-0016
+        - MAMORI-0006
+        - MAMORI-0007
+        - MAMORI-0010
+      x-kumi-service: "It answers only about the transaction the caller describes: the outcome, the policy and the codes that matched."
       x-kumi-surface: write
   /mamori/v1/decisions/{decision_id}:
     get:
@@ -2978,7 +3394,8 @@ paths:
 
         A confirm after `expires_at` is accepted, counts in the limits and comes back with `late` true: the money already
         moved. Confirming twice gives the same answer; a second confirm with another `amount` is `409` `MAMORI-0009`.
-        Another `attempt` than the current one is `409` `MAMORI-0008`.
+        Another `attempt` than the current one is `409` `MAMORI-0008`. If the transaction of the older attempt did happen,
+        report it with createUnguardedDecision and release the current attempt.
       operationId: confirmDecision
       parameters:
         - in: path
@@ -3297,10 +3714,11 @@ paths:
         - MAMORI-0008
         - MAMORI-0009
         - MAMORI-0010
+      x-kumi-service: "It touches and answers only a decision the caller asked for: one of another client or tenant is a 404."
       x-kumi-surface: write
   /mamori/v1/decisions/{decision_id}/outcome:
     get:
-      description: Only for the app that asked. Another app gets `404`.
+      description: Only for the caller that asked. Another one gets `404`.
       operationId: getDecisionOutcome
       parameters:
         - in: path
@@ -3531,6 +3949,7 @@ paths:
         - KUMI-0014
         - KUMI-0015
         - KUMI-0016
+      x-kumi-service: "It touches and answers only a decision the caller asked for: one of another client or tenant is a 404."
       x-kumi-surface: query
   /mamori/v1/decisions/{decision_id}/release:
     post:
@@ -3813,6 +4232,7 @@ paths:
         - KUMI-0016
         - MAMORI-0008
         - MAMORI-0009
+      x-kumi-service: "It touches and answers only a decision the caller asked for: one of another client or tenant is a 404."
       x-kumi-surface: write
   /mamori/v1/evaluations:
     post:
@@ -4088,6 +4508,7 @@ paths:
         - MAMORI-0006
         - MAMORI-0007
         - MAMORI-0010
+      x-kumi-service: "It answers only about the transaction the caller describes: the outcome, the policy and the codes that matched."
       x-kumi-surface: write
   /mamori/v1/policies:
     get:
@@ -8089,6 +8510,7 @@ x-kumi-scopes:
         pt: Decisões
       callers:
         - app
+        - service:kura
       tenant: own
       marks:
         - money

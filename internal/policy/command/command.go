@@ -145,7 +145,7 @@ type BindContextInput struct {
 }
 
 func (c *Commands) BindContext(ctx context.Context, in BindContextInput) (domain.Binding, error) {
-	if err := domain.CheckContext(in.Context); err != nil {
+	if err := domain.CheckContextName(in.Context); err != nil {
 		return domain.Binding{}, err
 	}
 	return runInTx(ctx, c.uow, func(ctx context.Context) (domain.Binding, error) {

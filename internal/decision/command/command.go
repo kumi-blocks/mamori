@@ -39,19 +39,24 @@ func (c *Commands) readNow() time.Time {
 type DecideInput struct {
 	Key     domain.Key
 	Request domain.Request
+	// Service is the service of Kumi that asks, empty for an app of the tenant.
+	Service string
 }
 
 type DecideOutput struct {
 	Decision domain.Decision
 	Replayed bool
+	// OtherRequest is true when the decision answers a request that came before with the same key, and not this one.
+	OtherRequest bool
 
 	lapsed bool
 }
 
 // Decide answers a request and reserves its limits. The same key with the same request gets the answer it already has,
-// or a new attempt when that answer holds nothing anymore.
+// or a new attempt when that answer holds nothing anymore. Another request with the key is refused to an app. For a
+// service it takes the place of a reserved attempt, because a fee may change between two tries of one transaction.
 func (c *Commands) Decide(ctx context.Context, in DecideInput) (DecideOutput, error) {
-	if err := policyapi.CheckContext(in.Request.Context); err != nil {
+	if err := policyapi.CheckContextOwner(in.Request.Context, in.Service); err != nil {
 		return DecideOutput{}, err
 	}
 	hash, err := in.Request.Hash()
@@ -84,26 +89,35 @@ func (c *Commands) decideInTx(ctx context.Context, in DecideInput, hash []byte) 
 			return DecideOutput{}, idErr
 		}
 		decision := domain.NewDecision(id, in.Key, hash, in.Request, now)
-		return c.evaluate(ctx, decision, in.Request, opening.InForce, now, c.store.CreateDecision)
+		return c.evaluate(ctx, decision, in.Request, opening.InForce, now, nil, c.store.CreateDecision)
 	}
 	existing := *opening.Existing
-	if !bytes.Equal(existing.RequestHash, hash) {
+	other := !bytes.Equal(existing.RequestHash, hash)
+	if other && (in.Service == "" || existing.Context != in.Request.Context) {
 		return DecideOutput{}, errs.New(errs.IdempotencyKeyReused, "")
 	}
 	if existing.IsLapsed(now) {
 		return DecideOutput{lapsed: true}, c.expireOwn(ctx, existing, now)
 	}
-	if !existing.CanDecideAgain() {
-		return DecideOutput{Decision: existing, Replayed: true}, nil
+	if !isOpenTo(existing, other) {
+		return DecideOutput{Decision: existing, Replayed: true, OtherRequest: other}, nil
 	}
-	locked, _, err := c.store.LockDecision(ctx, existing.ID, in.Key.ClientID)
+	locked, held, err := c.store.LockDecision(ctx, existing.ID, in.Key.ClientID)
 	if err != nil {
 		return DecideOutput{}, err
 	}
-	if !locked.CanDecideAgain() {
-		return DecideOutput{Decision: locked, Replayed: true}, nil
+	if !isOpenTo(locked, other) {
+		return DecideOutput{Decision: locked, Replayed: true, OtherRequest: other}, nil
 	}
-	return c.evaluate(ctx, locked, in.Request, opening.InForce, now, c.store.SaveAttempt)
+	if !locked.CanGiveWay() {
+		held = nil
+	}
+	locked.Replace(hash, in.Request)
+	return c.evaluate(ctx, locked, in.Request, opening.InForce, now, held, c.store.SaveAttempt)
+}
+
+func isOpenTo(decision domain.Decision, other bool) bool {
+	return decision.CanDecideAgain() || (other && decision.CanGiveWay())
 }
 
 // expireOwn ends the lapsed attempt in a transaction of its own: returning its counters and reserving the new ones in
@@ -118,12 +132,18 @@ func (c *Commands) expireOwn(ctx context.Context, decision domain.Decision, now 
 
 type saveFunc func(ctx context.Context, decision domain.Decision, request domain.Request, hold domain.Hold) ([]domain.Reserved, error)
 
-func (c *Commands) evaluate(ctx context.Context, decision domain.Decision, request domain.Request, inForce policyapi.InForce, now time.Time, save saveFunc) (DecideOutput, error) {
+// evaluate starts an attempt. held is what the attempt it takes the place of still has in the counters.
+func (c *Commands) evaluate(ctx context.Context, decision domain.Decision, request domain.Request, inForce policyapi.InForce, now time.Time, held []domain.Reservation, save saveFunc) (DecideOutput, error) {
 	assessment, err := c.assess(ctx, request, inForce, now)
 	if err != nil {
 		return DecideOutput{}, err
 	}
 	hold := toHold(inForce.Mode, assessment)
+	if len(held) > 0 {
+		if err = c.store.TakeBack(ctx, request.Context, held, hold.Reservations); err != nil {
+			return DecideOutput{}, err
+		}
+	}
 	if assessment.Verdict == policyapi.EffectReview && len(hold.Reservations) == 0 {
 		if err = c.checkTotals(ctx, request.Context, &assessment); err != nil {
 			return DecideOutput{}, err
@@ -238,8 +258,8 @@ type Evaluation struct {
 }
 
 // Evaluate answers what a decision would be now. It reserves and records nothing.
-func (c *Commands) Evaluate(ctx context.Context, request domain.Request) (Evaluation, error) {
-	if err := policyapi.CheckContext(request.Context); err != nil {
+func (c *Commands) Evaluate(ctx context.Context, request domain.Request, service string) (Evaluation, error) {
+	if err := policyapi.CheckContextOwner(request.Context, service); err != nil {
 		return Evaluation{}, err
 	}
 	var out Evaluation

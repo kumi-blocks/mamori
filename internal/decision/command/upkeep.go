@@ -6,15 +6,19 @@ import (
 	"time"
 
 	"github.com/kumi-blocks/libs/kumi-core/go/ids"
+
+	"github.com/kumi-blocks/mamori/internal/decision/domain"
 )
 
 const (
 	cleanupBatch = 1000
 	// maxCleanupBatches bounds one run, so a long backlog does not hold the loop of its tenant.
 	maxCleanupBatches = 50
-	// counterLife is longer than the longest period, a month, with a night window and any timezone. A later confirm
-	// creates the counter again.
-	counterLife = 40 * 24 * time.Hour
+	// periodLife is longer than the longest period, a month, with a night window and any timezone.
+	periodLife = 40 * 24 * time.Hour
+	// counterLife keeps the total of a period while a transaction of it may still be reported. A later confirm creates
+	// the counter again.
+	counterLife = domain.MaxUnguardedAge + periodLife
 )
 
 type ExpireOutput struct {

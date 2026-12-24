@@ -53,6 +53,12 @@ type createDecisionRequest struct {
 	ExpiresIn int64 `json:"expires_in,omitempty" doc:"Seconds the limits stay reserved without a confirm. Ask for more when the money waits, as in a hold." minimum:"30" maximum:"2678400" default:"900"`
 }
 
+type createUnguardedRequest struct {
+	Transaction
+	OccurredAt time.Time `json:"occurred_at" doc:"When the transaction happened, in the last 31 days. It counts in the limits of that moment." format:"date-time"`
+	Reason     string    "json:\"reason\" doc:\"Why nobody asked before. `observed`: you only report, to try a policy. `unavailable`: you went on without an answer. `superseded`: the decision gave way to another request of the same key.\" enum:\"observed,unavailable,superseded\""
+}
+
 type confirmDecisionRequest struct {
 	Attempt int64   "json:\"attempt\" doc:\"The `attempt` of the answer you acted on\" minimum:\"1\""
 	Amount  *string `json:"amount,omitempty" doc:"The real amount, when it is not the decided one. Positive 64-bit integer in the asset's minor unit." pattern:"^[1-9][0-9]*$"`
@@ -86,6 +92,7 @@ type DecisionAnswer struct {
 	ExpiresAt       *time.Time `json:"expires_at,omitempty" doc:"When the reservation or the review ends"`
 	ConfirmedAmount *string    `json:"confirmed_amount,omitempty"`
 	Late            bool       `json:"late" doc:"true when the confirm came after the reservation expired"`
+	OtherRequest    bool       `json:"other_request,omitempty" doc:"true when this is the answer to another request that came before with the same key, and nothing was decided about the one you sent: use another key. Only a service of Kumi gets it."`
 }
 
 type Evaluation struct {
@@ -117,6 +124,12 @@ type DecisionRecord struct {
 	DecidedAt       time.Time  `json:"decided_at" doc:"When the current attempt was evaluated"`
 	ExpiresAt       *time.Time `json:"expires_at,omitempty"`
 	SettledAt       *time.Time `json:"settled_at,omitempty" doc:"When it was confirmed, released or expired, or refused by a person"`
+	Unguarded       *Unguarded `json:"unguarded,omitempty" doc:"Present when the transaction happened without a decision"`
+}
+
+type Unguarded struct {
+	OccurredAt time.Time `json:"occurred_at" doc:"When the caller says it happened. Mamori learned of it at the created_at of the decision."`
+	Reason     string    `json:"reason" enum:"observed,unavailable,superseded"`
 }
 
 type reviewRequest struct {
@@ -227,7 +240,15 @@ func toRecord(d domain.Decision) DecisionRecord {
 		IdempotencyKey: d.IdempotencyKey, ConfirmedAmount: toOptionalAmount(d.ConfirmedAmount), Late: d.Late,
 		CreatedAt: httpkit.ToTimestamp(d.CreatedAt), DecidedAt: httpkit.ToTimestamp(d.DecidedAt),
 		ExpiresAt: toOptionalTimestamp(d.ExpiresAt), SettledAt: toOptionalTimestamp(d.SettledAt),
+		Unguarded: toUnguarded(d.Unguarded),
 	}
+}
+
+func toUnguarded(u *domain.Unguarded) *Unguarded {
+	if u == nil {
+		return nil
+	}
+	return &Unguarded{OccurredAt: httpkit.ToTimestamp(u.OccurredAt), Reason: string(u.Reason)}
 }
 
 func toReview(r domain.Review) Review {

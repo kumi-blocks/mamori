@@ -59,8 +59,8 @@ type Drafts interface {
 	LoadDraft(ctx context.Context, policyID ids.UUID) (Draft, error)
 }
 
-// CheckContext refuses the names no caller of the API may use.
-func CheckContext(name string) error { return domain.CheckContext(name) }
+// CheckContextOwner refuses a transaction in a context of somebody else. service is empty for an app of the tenant.
+func CheckContextOwner(name, service string) error { return domain.CheckContextOwner(name, service) }
 
 // Policies reads the version in force inside the transaction of the decision, so that a version published now decides
 // the next one.

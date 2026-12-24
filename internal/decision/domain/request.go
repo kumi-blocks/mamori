@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/kumi-blocks/libs/kumi-core/go/errs"
+
 	"github.com/kumi-blocks/mamori/internal/policy/policyapi"
 )
 
@@ -33,6 +35,46 @@ func (p Party) toFields() map[string]string {
 	return fields
 }
 
+// UnguardedReason is why nobody asked before the transaction. An alert tells them apart: only one is a failure.
+type UnguardedReason string
+
+const (
+	// UnguardedObserved is a caller that only reports, to try a policy.
+	UnguardedObserved UnguardedReason = "observed"
+	// UnguardedUnavailable is a caller that went on because it could not get an answer.
+	UnguardedUnavailable UnguardedReason = "unavailable"
+	// UnguardedSuperseded is a transaction whose decision gave way to another request of the same key meanwhile.
+	UnguardedSuperseded UnguardedReason = "superseded"
+)
+
+const (
+	// MaxUnguardedAge is how late a caller may report a transaction: the longest period of a limit.
+	MaxUnguardedAge = 31 * 24 * time.Hour
+	// maxClockSkew is how far ahead the clock of a caller may be.
+	maxClockSkew = time.Minute
+)
+
+// Unguarded is a transaction that happened without a decision.
+type Unguarded struct {
+	OccurredAt time.Time       `json:"occurred_at"`
+	Reason     UnguardedReason `json:"reason"`
+}
+
+// CheckAge refuses a time that would count in a period nobody can check.
+func (u Unguarded) CheckAge(now time.Time) error {
+	var message string
+	switch {
+	case u.OccurredAt.After(now.Add(maxClockSkew)):
+		message = "must not be in the future"
+	case u.OccurredAt.Before(now.Add(-MaxUnguardedAge)):
+		message = "must be in the last 31 days"
+	default:
+		return nil
+	}
+	return errs.New(errs.ValidationFailed, "the request has invalid fields").
+		WithFields(errs.FieldError{Field: "body.occurred_at", Code: errs.InvalidField.Code, Message: message})
+}
+
 type Request struct {
 	Context     string            `json:"context"`
 	Operation   string            `json:"operation"`
@@ -43,10 +85,15 @@ type Request struct {
 	InitiatorID string            `json:"initiator_id,omitempty"`
 	Metadata    map[string]string `json:"metadata,omitempty"`
 	ExpiresIn   time.Duration     `json:"expires_in"`
+	Unguarded   *Unguarded        `json:"unguarded,omitempty"`
 }
 
-// ToInput is what the rules read. The time is the server's, never one the caller sends.
+// ToInput is what the rules read. The time is the server's: a caller says when only for what already happened, which
+// decides nothing and would otherwise use up the limits of another day.
 func (r Request) ToInput(now time.Time) policyapi.Input {
+	if r.Unguarded != nil {
+		now = r.Unguarded.OccurredAt
+	}
 	initiator := map[string]string{}
 	if r.InitiatorID != "" {
 		initiator[policyapi.KeyID] = r.InitiatorID

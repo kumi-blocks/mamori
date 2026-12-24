@@ -140,17 +140,28 @@ func queueReserve(batch *pgx.Batch, contextName string, hold domain.Hold, out []
 		return
 	}
 	c := toColumns(sent)
-	batch.Queue(reserveCounters, contextName, c.keys, c.subjects, c.periods, c.values, bounds).Query(func(rows pgx.Rows) error {
+	batch.Queue(reserveCounters, contextName, c.keys, c.subjects, c.periods, c.values, bounds).Query(readReservedInto(hold.Reservations, out))
+}
+
+// queueUse counts the reservations as confirmed, past any ceiling. One whose total does not fit in 64 bits is not
+// accepted.
+func queueUse(batch *pgx.Batch, contextName string, reservations []domain.Reservation, out []domain.Reserved) {
+	c := toColumns(reservations)
+	batch.Queue(addConfirmed, contextName, c.keys, c.subjects, c.periods, c.values, c.ceilings, int64(math.MaxInt64)).Query(readReservedInto(reservations, out))
+}
+
+func readReservedInto(reservations []domain.Reservation, out []domain.Reserved) func(pgx.Rows) error {
+	return func(rows pgx.Rows) error {
 		totals, err := collectTotals(rows)
 		if err != nil {
 			return err
 		}
-		for i, r := range hold.Reservations {
+		for i, r := range reservations {
 			total, accepted := totals[slot{key: r.Key, subject: r.Subject}]
 			out[i] = domain.Reserved{Total: total, Accepted: accepted}
 		}
 		return nil
-	})
+	}
 }
 
 // queueMove takes the reservations out of the reserved part and puts used in the confirmed one.

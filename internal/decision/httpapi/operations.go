@@ -14,7 +14,8 @@ import (
 var createDecisionOperation = httpkit.Operation{
 	ID: "createDecision", Method: http.MethodPost, Path: "/decisions", Tags: []string{"decisions"},
 	Scope: httpkit.ScopeDecisionsWrite, Status: http.StatusCreated,
-	Summary: "Ask whether a transaction may go on",
+	ServiceReason: "It answers only about the transaction the caller describes: the outcome, the policy and the codes that matched.",
+	Summary:       "Ask whether a transaction may go on",
 	Description: "Evaluates the policy of the context, reserves its limits and records the decision. Obey `outcome` alone.\n\n" +
 		"After an `allow`, call confirmDecision when the transaction happened or releaseDecision when it did not. Without\n" +
 		"either, the reservation returns to the limits at `expires_at`. A `deny` or a `review` reserves nothing.\n\n" +
@@ -25,7 +26,9 @@ var createDecisionOperation = httpkit.Operation{
 		"| reserved, denied or in review | the same answer, without reserving again |\n" +
 		"| expired or released | a new evaluation, with a higher `attempt` |\n" +
 		"| confirmed | `settled` |\n\n" +
-		"The same key with another request is `422` `KUMI-0008`. The key belongs to your app: another app may use the same.\n\n" +
+		"The same key with another request is `422` `KUMI-0008`. The key belongs to your app: another app may use the same.\n" +
+		"For a service of Kumi, as Kura, the new request takes the place of a reserved one, with a higher `attempt`. A\n" +
+		"decision that is denied, in review or confirmed answers what it already said, with `other_request` true.\n\n" +
 		"A `503` `KUMI-0015` says nothing about the transaction: do not go on, and repeat the request with the same key.\n\n" +
 		"In `advisory` mode `outcome` is always `allow`, `verdict` says what the policy would do, and the limits count even\n" +
 		"past their ceiling. In `off` mode nothing is evaluated or counted. A context without a policy is `422` `MAMORI-0007`.\n\n" +
@@ -46,6 +49,28 @@ type createDecisionOutput struct {
 	Body               DecisionAnswer
 }
 
+var createUnguardedOperation = httpkit.Operation{
+	ID: "createUnguardedDecision", Method: http.MethodPost, Path: "/decisions/unguarded", Tags: []string{"decisions"},
+	Scope: httpkit.ScopeDecisionsWrite, Status: http.StatusCreated,
+	ServiceReason: "It answers only about the transaction the caller describes: the outcome, the policy and the codes that matched.",
+	Summary:       "Report a transaction that happened without a decision",
+	Description: "Counts the transaction in the limits, past their ceiling, and records in `verdict` what the policy would have said.\n" +
+		"It allows nothing: the money already moved. The decision is born confirmed, with `outcome` `settled`.\n\n" +
+		"The limits and the rules follow `occurred_at`, from 31 days ago until now. A report that comes a day late counts on\n" +
+		"the day of the transaction.\n\n" +
+		"Send the id of the transaction as the `Idempotency-Key`: repeating the report counts nothing. The same key with\n" +
+		"another request is `422` `KUMI-0008`.",
+	Response: "The decision, confirmed", IdempotencyKey: true,
+	Errors: []errs.Definition{
+		errs.Conflict, errs.IdempotencyKeyRequired, errs.IdempotencyKeyReused, errs.IdempotencyInProgress, errcodes.ContextNotBound, errcodes.ContextReserved, errcodes.AmountOverflow,
+	},
+}
+
+type createUnguardedInput struct {
+	IdempotencyKey string `header:"Idempotency-Key" required:"true" doc:"The id of the transaction, the same in every retry." minLength:"1" maxLength:"255"`
+	Body           createUnguardedRequest
+}
+
 type DecisionPath struct {
 	DecisionID ids.UUID `path:"decision_id" required:"true" format:"uuid"`
 }
@@ -53,12 +78,14 @@ type DecisionPath struct {
 var confirmDecisionOperation = httpkit.Operation{
 	ID: "confirmDecision", Method: http.MethodPost, Path: "/decisions/{decision_id}/confirm", Tags: []string{"decisions"},
 	Scope: httpkit.ScopeDecisionsWrite, Status: http.StatusOK,
-	Summary: "Say that the transaction happened",
+	ServiceReason: "It touches and answers only a decision the caller asked for: one of another client or tenant is a 404.",
+	Summary:       "Say that the transaction happened",
 	Description: "Turns the reservation into use of the limits, in the period the decision was made in. `amount` is the real amount\n" +
 		"when it is not the decided one, higher or lower.\n\n" +
 		"A confirm after `expires_at` is accepted, counts in the limits and comes back with `late` true: the money already\n" +
 		"moved. Confirming twice gives the same answer; a second confirm with another `amount` is `409` `MAMORI-0009`.\n" +
-		"Another `attempt` than the current one is `409` `MAMORI-0008`.",
+		"Another `attempt` than the current one is `409` `MAMORI-0008`. If the transaction of the older attempt did happen,\n" +
+		"report it with createUnguardedDecision and release the current attempt.",
 	Response: "The decision, confirmed",
 	Errors:   []errs.Definition{errs.NotFound, errs.Conflict, errcodes.AttemptMismatch, errcodes.DecisionNotOpen, errcodes.AmountOverflow},
 }
@@ -71,7 +98,8 @@ type confirmDecisionInput struct {
 var releaseDecisionOperation = httpkit.Operation{
 	ID: "releaseDecision", Method: http.MethodPost, Path: "/decisions/{decision_id}/release", Tags: []string{"decisions"},
 	Scope: httpkit.ScopeDecisionsWrite, Status: http.StatusOK,
-	Summary: "Say that the transaction did not happen",
+	ServiceReason: "It touches and answers only a decision the caller asked for: one of another client or tenant is a 404.",
+	Summary:       "Say that the transaction did not happen",
 	Description: "Returns the reservation to the limits. Releasing twice gives the same answer, and releasing an expired decision\n" +
 		"answers it as it is. A decision that is confirmed, denied or in review is `409` `MAMORI-0009`.",
 	Response: "The decision, with nothing reserved",
@@ -86,7 +114,8 @@ type releaseDecisionInput struct {
 var getDecisionOutcomeOperation = httpkit.Operation{
 	ID: "getDecisionOutcome", Method: http.MethodGet, Path: "/decisions/{decision_id}/outcome", Tags: []string{"decisions"},
 	Scope: httpkit.ScopeDecisionsWrite, Status: http.StatusOK,
-	Summary: "Get the outcome of a decision you asked for", Description: "Only for the app that asked. Another app gets `404`.",
+	ServiceReason: "It touches and answers only a decision the caller asked for: one of another client or tenant is a 404.",
+	Summary:       "Get the outcome of a decision you asked for", Description: "Only for the caller that asked. Another one gets `404`.",
 	Response: "The decision", Errors: []errs.Definition{errs.NotFound},
 }
 
@@ -97,7 +126,8 @@ type getDecisionOutcomeInput struct {
 var createEvaluationOperation = httpkit.Operation{
 	ID: "createEvaluation", Method: http.MethodPost, Path: "/evaluations", Tags: []string{"decisions"},
 	Scope: httpkit.ScopeDecisionsWrite, Status: http.StatusOK,
-	Summary: "See what a decision would be",
+	ServiceReason: "It answers only about the transaction the caller describes: the outcome, the policy and the codes that matched.",
+	Summary:       "See what a decision would be",
 	Description: "Evaluates the transaction against the version in force and the limits as they are now. Nothing is reserved or\n" +
 		"recorded, so an `allow` here does not guarantee the next createDecision.",
 	Response: "What the policy says now",
@@ -185,6 +215,7 @@ type output[T any] struct {
 
 func (r *Routes) Register(api huma.API) {
 	httpkit.Register(api, r.logger, createDecisionOperation, r.createDecision)
+	httpkit.Register(api, r.logger, createUnguardedOperation, r.createUnguardedDecision)
 	httpkit.Register(api, r.logger, confirmDecisionOperation, r.confirmDecision)
 	httpkit.Register(api, r.logger, releaseDecisionOperation, r.releaseDecision)
 	httpkit.Register(api, r.logger, getDecisionOutcomeOperation, r.getDecisionOutcome)

@@ -123,6 +123,10 @@ func NewAPIRouter(cfg APIRouterConfig) (*http.ServeMux, error) {
 	})
 }
 
+// serviceRate is how many times the rate of the tenant Kura has in a bucket of its own: to decide, to confirm, and room
+// for the scheduler, which no limit of Kura holds back (ADR 43 section 5).
+const serviceRate = 3
+
 // NewRateLimit is step 4 of the request chain (ADR 02): one bucket per tid:mamori, with the rate of the tenant's
 // contract, or RATELIMIT_DEFAULT_* when the contract sets none. Without both nothing is limited (ADR 12).
 func NewRateLimit(cfg ratelimit.Config, logger *slog.Logger) (func(http.Handler) http.Handler, func(), error) {
@@ -134,7 +138,8 @@ func NewRateLimit(cfg ratelimit.Config, logger *slog.Logger) (func(http.Handler)
 		return nil, nil, err
 	}
 	logger.Info("rate limiting requests", "backend", string(cfg.Backend), "default_rps", cfg.DefaultRPS, "default_burst", cfg.DefaultBurst)
-	return ratelimit.NewMiddleware(limiter, cfg.Product, ratelimit.NewContractPolicy(cfg.DefaultPolicy()), logger), closeLimiter, nil
+	return ratelimit.NewMiddleware(limiter, cfg.Product, ratelimit.NewContractPolicy(cfg.DefaultPolicy()), logger,
+		ratelimit.WithServiceBuckets(auth.ReadCallingService, serviceRate)), closeLimiter, nil
 }
 
 // NewAccessRecorder records the denials and, by the policy of AUDIT_ACCESS_READS, the reads of the API (ADR 23). With

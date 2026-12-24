@@ -48,6 +48,6 @@ func scanPast(row pgx.CollectableRow) (decisionapi.Past, error) {
 	if err = json.Unmarshal(encoded, &request); err != nil {
 		return p, fmt.Errorf("decision: decode request of %s: %w", p.ID, err)
 	}
-	p.Input = request.ToInput(decidedAt)
+	p.Input, p.Unguarded = request.ToInput(decidedAt), request.Unguarded != nil
 	return p, nil
 }

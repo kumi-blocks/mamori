@@ -23,9 +23,10 @@ const (
 )
 
 // transitions is every move a decision can make. An expired or released decision is evaluated again when its request is
-// repeated, and may get any answer. An expired one can also be confirmed late.
+// repeated, and may get any answer. So is a reserved one when a service sends another request with its key. An expired one
+// can also be confirmed late.
 var transitions = map[Status][]Status{
-	StatusReserved: {StatusConfirmed, StatusReleased, StatusExpired},
+	StatusReserved: {StatusConfirmed, StatusReleased, StatusExpired, StatusReserved, StatusInReview, StatusDenied},
 	StatusInReview: {StatusReserved, StatusDenied, StatusExpired},
 	StatusExpired:  {StatusConfirmed, StatusReserved, StatusInReview, StatusDenied},
 	StatusReleased: {StatusReserved, StatusInReview, StatusDenied},
@@ -74,12 +75,15 @@ type Decision struct {
 	DecidedAt       time.Time
 	ExpiresAt       *time.Time
 	SettledAt       *time.Time
+	// Unguarded is set when the transaction happened without a decision.
+	Unguarded *Unguarded
 }
 
 func NewDecision(id ids.UUID, key Key, hash []byte, request Request, now time.Time) Decision {
 	return Decision{
 		ID: id, ClientID: key.ClientID, IdempotencyKey: key.Value, RequestHash: hash, Context: request.Context,
 		Operation: request.Operation, Asset: request.Asset, Amount: request.Amount, CreatedAt: now,
+		Unguarded: request.Unguarded,
 	}
 }
 
@@ -105,11 +109,30 @@ func (d *Decision) Decide(inForce policyapi.InForce, assessment policyapi.Assess
 	}
 }
 
+// RecordUnguarded keeps a transaction that already happened, with what the policy would have said.
+func (d *Decision) RecordUnguarded(inForce policyapi.InForce, assessment policyapi.Assessment, now time.Time) {
+	d.PolicyID, d.PolicyVersion, d.Mode = inForce.PolicyID, inForce.Version, inForce.Mode
+	d.Verdict, d.Findings, d.Outcome = assessment.Verdict, assessment.Findings, policyapi.EffectAllow
+	d.Attempt, d.DecidedAt = 1, now
+	amount := d.Amount
+	d.ConfirmedAmount = &amount
+	d.settle(StatusConfirmed, now)
+}
+
 func (d *Decision) expireAt(at time.Time) { d.ExpiresAt = &at }
 
 // CanDecideAgain is true when the request holds nothing anymore, so repeating it needs a new answer.
 func (d Decision) CanDecideAgain() bool {
 	return d.Status == StatusExpired || d.Status == StatusReleased
+}
+
+// CanGiveWay is true when another request with the key of the decision may take its place. A deny, an open review and a
+// transaction that happened stay: a new request must not reopen the first, change what a person is reading or hide the last.
+func (d Decision) CanGiveWay() bool { return d.Status == StatusReserved }
+
+// Replace puts another request under the key of the decision. Decide then answers it.
+func (d *Decision) Replace(hash []byte, request Request) {
+	d.RequestHash, d.Operation, d.Asset, d.Amount = hash, request.Operation, request.Asset, request.Amount
 }
 
 // IsLapsed is true from the deadline until the expiry worker gets to the decision.

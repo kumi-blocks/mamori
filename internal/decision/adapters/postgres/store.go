@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
@@ -71,23 +72,25 @@ const (
 	tryLockRequest = `SELECT pg_try_advisory_xact_lock(hashtextextended($1 || ' decision ' || $2 || ' ' || $3, 0))`
 
 	decisionColumns = `id, client_id, idempotency_key, request_hash, context, operation, asset, amount, policy_id, policy_version,
-mode, status, attempt, outcome, verdict, findings, late, confirmed_amount, created_at, decided_at, expires_at, settled_at`
+mode, status, attempt, outcome, verdict, findings, late, confirmed_amount, created_at, decided_at, expires_at, settled_at,
+occurred_at, unguarded_reason`
 
 	selectDecision = `SELECT ` + decisionColumns + ` FROM decisions `
 
 	insertDecision = `INSERT INTO decisions (tenant_id, ` + decisionColumns + `)
 VALUES (current_setting('kumi.tenant_id')::uuid, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18,
-$19, $20, $21, $22)`
+$19, $20, $21, $22, $23, $24)`
 
 	updateAttempt = `UPDATE decisions SET policy_id = $2, policy_version = $3, mode = $4, status = $5, attempt = $6, outcome = $7,
-verdict = $8, findings = $9, decided_at = $10, expires_at = $11, settled_at = $12
+verdict = $8, findings = $9, decided_at = $10, expires_at = $11, settled_at = $12,
+request_hash = $13, operation = $14, asset = $15, amount = $16
 WHERE id = $1`
 
 	updateSettled = `UPDATE decisions SET status = $2, late = $3, confirmed_amount = $4, settled_at = $5 WHERE id = $1`
 
 	insertRequest = `INSERT INTO decision_requests (tenant_id, decision_id, request, created_at)
 VALUES (current_setting('kumi.tenant_id')::uuid, $1, $2, $3)
-ON CONFLICT (tenant_id, decision_id) DO NOTHING`
+ON CONFLICT (tenant_id, decision_id) DO UPDATE SET request = EXCLUDED.request`
 
 	insertReservations = `INSERT INTO decision_reservations
 (tenant_id, decision_id, attempt, limit_key, subject, period_start, measure, value, ceiling)
@@ -285,10 +288,17 @@ func (s *Store) CreateDecision(ctx context.Context, d domain.Decision, request d
 	if err != nil {
 		return nil, err
 	}
+	var (
+		occurredAt      *time.Time
+		unguardedReason *domain.UnguardedReason
+	)
+	if d.Unguarded != nil {
+		occurredAt, unguardedReason = &d.Unguarded.OccurredAt, &d.Unguarded.Reason
+	}
 	return s.save(ctx, "create_decision", d, request, hold, func(batch *pgx.Batch) {
 		batch.Queue(insertDecision, d.ID, d.ClientID, d.IdempotencyKey, d.RequestHash, d.Context, d.Operation, d.Asset, d.Amount,
 			d.PolicyID, d.PolicyVersion, d.Mode, d.Status, d.Attempt, d.Outcome, d.Verdict, findings, d.Late, d.ConfirmedAmount,
-			d.CreatedAt, d.DecidedAt, d.ExpiresAt, d.SettledAt)
+			d.CreatedAt, d.DecidedAt, d.ExpiresAt, d.SettledAt, occurredAt, unguardedReason)
 	})
 }
 
@@ -298,6 +308,16 @@ func (s *Store) SaveAttempt(ctx context.Context, d domain.Decision, request doma
 		return nil, err
 	}
 	return s.save(ctx, "save_attempt", d, request, hold, func(batch *pgx.Batch) { queueAttempt(batch, d, findings) })
+}
+
+func (s *Store) TakeBack(ctx context.Context, contextName string, held, next []domain.Reservation) error {
+	both := slices.Concat(held, next)
+	domain.SortReservations(both)
+	c := toColumns(both)
+	batch := &pgx.Batch{}
+	batch.Queue(lockCounters, contextName, c.keys, c.subjects, c.periods)
+	queueReturn(batch, contextName, held)
+	return s.send(ctx, "take_back", batch)
 }
 
 func (s *Store) ReviseAttempt(ctx context.Context, d domain.Decision, accepted []domain.Reservation) error {
@@ -324,7 +344,7 @@ func encodeFindings(d domain.Decision) ([]byte, error) {
 
 func queueAttempt(batch *pgx.Batch, d domain.Decision, findings []byte) {
 	batch.Queue(updateAttempt, d.ID, d.PolicyID, d.PolicyVersion, d.Mode, d.Status, d.Attempt, d.Outcome, d.Verdict, findings,
-		d.DecidedAt, d.ExpiresAt, d.SettledAt)
+		d.DecidedAt, d.ExpiresAt, d.SettledAt, d.RequestHash, d.Operation, d.Asset, d.Amount)
 }
 
 func (s *Store) save(ctx context.Context, operation string, d domain.Decision, request domain.Request, hold domain.Hold, queueDecision func(*pgx.Batch)) ([]domain.Reserved, error) {
@@ -346,6 +366,10 @@ func queueHold(batch *pgx.Batch, d domain.Decision, hold domain.Hold, out []doma
 	}
 	c := toColumns(hold.Reservations)
 	batch.Queue(insertReservations, d.ID, d.Attempt, c.keys, c.subjects, c.periods, c.measures, c.values, c.ceilings)
+	if hold.Used {
+		queueUse(batch, d.Context, hold.Reservations, out)
+		return
+	}
 	queueReserve(batch, d.Context, hold, out)
 }
 
@@ -391,14 +415,19 @@ func (s *Store) send(ctx context.Context, operation string, batch *pgx.Batch) er
 
 func scanDecision(row pgx.Row) (domain.Decision, error) {
 	var (
-		d        domain.Decision
-		findings []byte
+		d               domain.Decision
+		findings        []byte
+		occurredAt      *time.Time
+		unguardedReason *domain.UnguardedReason
 	)
 	err := row.Scan(&d.ID, &d.ClientID, &d.IdempotencyKey, &d.RequestHash, &d.Context, &d.Operation, &d.Asset, &d.Amount,
 		&d.PolicyID, &d.PolicyVersion, &d.Mode, &d.Status, &d.Attempt, &d.Outcome, &d.Verdict, &findings, &d.Late, &d.ConfirmedAmount,
-		&d.CreatedAt, &d.DecidedAt, &d.ExpiresAt, &d.SettledAt)
+		&d.CreatedAt, &d.DecidedAt, &d.ExpiresAt, &d.SettledAt, &occurredAt, &unguardedReason)
 	if err != nil {
 		return domain.Decision{}, err
+	}
+	if occurredAt != nil && unguardedReason != nil {
+		d.Unguarded = &domain.Unguarded{OccurredAt: *occurredAt, Reason: *unguardedReason}
 	}
 	if err = json.Unmarshal(findings, &d.Findings); err != nil {
 		return domain.Decision{}, fmt.Errorf("decision: decode findings of %s: %w", d.ID, err)

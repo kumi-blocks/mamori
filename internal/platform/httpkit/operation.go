@@ -40,7 +40,10 @@ type Operation struct {
 	// Sensitive marks a read of what the caller sent about a transaction: the audit trail keeps who read it when the
 	// tenant asks for sensitive reads (x-kumi-audit, ADR 23).
 	Sensitive bool
-	license   LicenseGate
+	// ServiceReason is why a service of Kumi may call the operation in a customer: what keeps the data of the customer from
+	// it (ADR 42 section 3). kumi-auth stops the start of a contract without it, and a test of tests/integration proves it.
+	ServiceReason string
+	license       LicenseGate
 }
 
 // WithLicense makes op refuse with KUMI-0017 while the license is expired, and documents it: a route cannot block
@@ -61,6 +64,9 @@ func (op Operation) Build(api huma.API) huma.Operation {
 	extensions := map[string]any{surfaceKey: surface}
 	if op.Sensitive {
 		extensions[auditKey] = auth.AuditSensitive
+	}
+	if op.ServiceReason != "" {
+		extensions[serviceKey] = op.ServiceReason
 	}
 	built := apierr.Declare(huma.Operation{
 		OperationID:   op.ID,

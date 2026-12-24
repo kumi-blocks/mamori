@@ -96,7 +96,11 @@ const (
 	ModeEnforce  Mode = "enforce"
 )
 
-const ledgerContextPrefix = "kura:"
+// ledgerService owns the contexts named after it: kura:<ledger id>.
+const (
+	ledgerService       = "kura"
+	ledgerContextPrefix = ledgerService + ":"
+)
 
 // Binding is the policy a context decides with. Revision 0 means the context is not bound.
 type Binding struct {
@@ -107,12 +111,33 @@ type Binding struct {
 	UpdatedAt time.Time
 }
 
-// CheckContext refuses the contexts of the ledger, which only the ledger will be able to use.
-func CheckContext(name string) error {
-	if strings.HasPrefix(name, ledgerContextPrefix) {
-		return errs.New(errcodes.ContextReserved, "a context that starts with kura: belongs to the ledger")
+// CheckContextName refuses a context of the ledger that names no ledger: a person would take the ledger as controlled.
+func CheckContextName(name string) error {
+	ledger, ok := strings.CutPrefix(name, ledgerContextPrefix)
+	if !ok {
+		return nil
+	}
+	if id, err := ids.Parse(ledger); err != nil || id.String() != ledger {
+		return errs.New(errcodes.ContextReserved, "after kura: comes the id of a ledger")
 	}
 	return nil
+}
+
+// CheckContextOwner refuses a transaction in the context of somebody else: the ones of a ledger take only the ledger, and
+// a service of Kumi has no others. service is empty for an app of the tenant.
+func CheckContextOwner(name, service string) error {
+	owner := ""
+	if strings.HasPrefix(name, ledgerContextPrefix) {
+		owner = ledgerService
+	}
+	switch service {
+	case owner:
+		return CheckContextName(name)
+	case "":
+		return errs.New(errcodes.ContextReserved, "a context that starts with kura: belongs to the ledger")
+	default:
+		return errs.Newf(errcodes.ContextReserved, "the service %s has no such context", service)
+	}
 }
 
 // Bind changes what the binding read at revision uses. Asking again for what is already there changes nothing and

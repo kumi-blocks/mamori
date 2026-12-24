@@ -145,7 +145,8 @@ var putContextOperation = httpkit.Operation{
 	Description: "A context is a name you choose for a flow, such as `pix-out`, and createDecision names it. The policy must be\n" +
 		"published (`MAMORI-0005`). `revision` is the one you read, or 0 for a new context; when it changed since then,\n" +
 		"the answer is `409` `MAMORI-0003`. Repeating the same change answers the same context.\n\n" +
-		"Names that start with `kura:` are reserved (`MAMORI-0006`).",
+		"`kura:<ledger id>` is the context of a ledger of Kura, which only Kura asks about. Any other name that starts with\n" +
+		"`kura:` is `422` `MAMORI-0006`.",
 	Response: "The context",
 	Errors:   []errs.Definition{errs.Conflict, errcodes.RevisionMismatch, errcodes.UnknownPolicy, errcodes.PolicyNotPublished, errcodes.ContextReserved},
 }
