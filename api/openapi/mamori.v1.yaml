@@ -2499,6 +2499,8 @@ paths:
         | confirmed | `settled` |
 
         The same key with another request is `422` `KUMI-0008`. The key belongs to your app: another app may use the same.
+        Metadata that no rule read when the decision was made is not kept, so it is not compared: another value in it is the
+        same request. Once the request is deleted, after 90 days by default, any repeat of its key is `422` `KUMI-0008`.
         For a service of Kumi, as Kura, the new request takes the place of a reserved one, with a higher `attempt`. A
         decision that is denied, in review or confirmed answers what it already said, with `other_request` true.
 
@@ -2877,7 +2879,8 @@ paths:
         the day of the transaction.
 
         Send the id of the transaction as the `Idempotency-Key`: repeating the report counts nothing. The same key with
-        another request is `422` `KUMI-0008`.
+        another request is `422` `KUMI-0008`, and so is any repeat once the request is deleted, after 90 days by
+        default. Metadata that no rule read is not kept nor compared: another value in it is the same request.
       operationId: createUnguardedDecision
       parameters:
         - description: The id of the transaction, the same in every retry.

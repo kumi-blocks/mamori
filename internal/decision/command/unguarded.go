@@ -1,7 +1,6 @@
 package command
 
 import (
-	"bytes"
 	"context"
 	"time"
 
@@ -17,21 +16,21 @@ func (c *Commands) RecordUnguarded(ctx context.Context, in DecideInput) (DecideO
 	if err := policyapi.CheckContextOwner(in.Request.Context, in.Service); err != nil {
 		return DecideOutput{}, err
 	}
-	hash, err := in.Request.Hash()
-	if err != nil {
-		return DecideOutput{}, err
-	}
 	var (
 		out      DecideOutput
 		overruns []float64
 	)
-	err = c.store.RunInTx(ctx, func(ctx context.Context) error {
+	err := c.store.RunInTx(ctx, func(ctx context.Context) error {
 		opening, openErr := c.store.Open(ctx, in.Key, in.Request.Context)
 		if openErr != nil {
 			return openErr
 		}
 		if existing := opening.Existing; existing != nil {
-			if !bytes.Equal(existing.RequestHash, hash) {
+			repeated, compareErr := opening.IsRepeatedBy(in.Request)
+			if compareErr != nil {
+				return compareErr
+			}
+			if !repeated {
 				return errs.New(errs.IdempotencyKeyReused, "")
 			}
 			out = DecideOutput{Decision: *existing, Replayed: true}
@@ -45,7 +44,7 @@ func (c *Commands) RecordUnguarded(ctx context.Context, in DecideInput) (DecideO
 		if idErr != nil {
 			return idErr
 		}
-		decision := domain.NewDecision(id, in.Key, hash, in.Request, now)
+		decision := domain.NewDecision(id, in.Key, in.Request, now)
 		overruns, openErr = c.saveUnguarded(ctx, &decision, in.Request, opening.InForce, now)
 		out = DecideOutput{Decision: decision}
 		return openErr

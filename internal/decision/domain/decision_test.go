@@ -15,7 +15,7 @@ import (
 var start = time.Date(2026, 3, 10, 12, 0, 0, 0, time.UTC)
 
 func decide(mode policyapi.Mode, verdict policyapi.Effect) Decision {
-	d := NewDecision(ids.NewV7(), Key{ClientID: "gateway", Value: "k"}, nil, Request{Amount: 100}, start)
+	d := NewDecision(ids.NewV7(), Key{ClientID: "gateway", Value: "k"}, Request{Amount: 100}, start)
 	d.Decide(policyapi.InForce{Mode: mode, Version: 1}, policyapi.Assessment{Verdict: verdict, ReviewWindow: policyapi.DefaultReviewWindow}, DefaultReservation, start)
 	return d
 }

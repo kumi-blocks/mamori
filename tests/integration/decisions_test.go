@@ -213,6 +213,7 @@ func TestCleanupForgetsTheRequestAndKeepsTheDecision(t *testing.T) {
 	if kept := api.require(api.asPerson(http.MethodGet, "/decisions/"+id, ""), http.StatusOK); kept.read("request") != nil {
 		t.Fatalf("the request is still there: %s", kept.raw)
 	}
+	api.requireCode(api.decide("k", transaction("a", "10")), http.StatusUnprocessableEntity, "KUMI-0008")
 	conn := connect(t, appURL, api.tenant.ID)
 	if left := queryInt(t, conn, `SELECT count(*) FROM decision_reservations WHERE decision_id = $1`, id); left != 0 {
 		t.Fatalf("%d reservations of a decision that is over are still there", left)

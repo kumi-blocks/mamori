@@ -1,7 +1,7 @@
 package domain
 
 import (
-	"crypto/sha256"
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"time"
@@ -85,9 +85,11 @@ type Request struct {
 	InitiatorID string            `json:"initiator_id,omitempty"`
 	Metadata    map[string]string `json:"metadata,omitempty"`
 	// Dropped is the metadata that came and is not in Metadata anymore. Only a request read back has it.
-	Dropped   *policyapi.Dropped `json:"dropped,omitempty"`
-	ExpiresIn time.Duration      `json:"expires_in"`
-	Unguarded *Unguarded         `json:"unguarded,omitempty"`
+	Dropped *policyapi.Dropped `json:"dropped,omitempty"`
+	// Reads is which metadata was kept, by the policy of when the request came. Only a request read back has it.
+	Reads     policyapi.MetadataReads `json:"reads,omitzero"`
+	ExpiresIn time.Duration           `json:"expires_in"`
+	Unguarded *Unguarded              `json:"unguarded,omitempty"`
 }
 
 // ToInput is what the rules read. The time is the server's: a caller says when only for what already happened, which
@@ -106,19 +108,31 @@ func (r Request) ToInput(now time.Time) policyapi.Input {
 	}
 }
 
-// Keep is the request as it is stored, with only the metadata some rule reads. It comes after Hash and the evaluation,
-// which take all of it.
+// Keep is the request as it is stored, with only the metadata some rule reads. It comes after the evaluation, which
+// takes all of it.
 func (r Request) Keep(inForce policyapi.InForce) Request {
-	r.Metadata, r.Dropped = inForce.Keeps.Split(r.Metadata)
+	return r.keepOnly(inForce.Keeps)
+}
+
+func (r Request) keepOnly(reads policyapi.MetadataReads) Request {
+	r.Metadata, r.Dropped = reads.Split(r.Metadata)
+	r.Reads = reads
 	return r
 }
 
-// Hash tells one request from another under the same key. Encoding sorts the metadata, so its order does not matter.
-func (r Request) Hash() ([]byte, error) {
-	encoded, err := json.Marshal(r)
+// IsRepeatedBy tells whether sent, which has all its metadata, is the request r was read back from. The policy may have
+// changed in between, so sent is cut by what was kept of r and not by what would be kept now. The metadata nobody kept
+// cannot be compared. Encoding sorts the rest, so its order does not matter.
+func (r Request) IsRepeatedBy(sent Request) (bool, error) {
+	sent = sent.keepOnly(r.Reads)
+	r.Dropped, sent.Dropped = nil, nil
+	kept, err := json.Marshal(r)
 	if err != nil {
-		return nil, fmt.Errorf("decision: encode request: %w", err)
+		return false, fmt.Errorf("decision: encode kept request: %w", err)
 	}
-	sum := sha256.Sum256(encoded)
-	return sum[:], nil
+	again, err := json.Marshal(sent)
+	if err != nil {
+		return false, fmt.Errorf("decision: encode request: %w", err)
+	}
+	return bytes.Equal(kept, again), nil
 }

@@ -11,18 +11,19 @@ import (
 )
 
 type (
-	Assessment  = domain.Assessment
-	Charge      = domain.Charge
-	Compiled    = domain.Compiled
-	Content     = domain.Content
-	Dropped     = domain.Dropped
-	Effect      = domain.Effect
-	Finding     = domain.Finding
-	FindingKind = domain.FindingKind
-	Input       = domain.Input
-	Measure     = domain.Measure
-	Mode        = domain.Mode
-	Reason      = domain.Reason
+	Assessment    = domain.Assessment
+	Charge        = domain.Charge
+	Compiled      = domain.Compiled
+	Content       = domain.Content
+	Dropped       = domain.Dropped
+	MetadataReads = domain.MetadataReads
+	Effect        = domain.Effect
+	Finding       = domain.Finding
+	FindingKind   = domain.FindingKind
+	Input         = domain.Input
+	Measure       = domain.Measure
+	Mode          = domain.Mode
+	Reason        = domain.Reason
 )
 
 const (

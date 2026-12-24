@@ -20,7 +20,17 @@ type Key struct {
 // Opening is what a request starts from: the decision its key already has, if any, and the policy version in force.
 type Opening struct {
 	Existing *Decision
-	InForce  policyapi.InForce
+	// Request is what was kept of the request of Existing. It is nil once the cleanup deleted it.
+	Request *Request
+	InForce policyapi.InForce
+}
+
+// IsRepeatedBy is false also when nothing is left to compare sent with.
+func (o Opening) IsRepeatedBy(sent Request) (bool, error) {
+	if o.Request == nil {
+		return false, nil
+	}
+	return o.Request.IsRepeatedBy(sent)
 }
 
 // Reserved answers one reservation: the total of the counter with it, or that it did not fit.

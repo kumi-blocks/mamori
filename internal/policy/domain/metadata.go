@@ -11,8 +11,8 @@ const maxDroppedNames = 20
 // MetadataReads is which keys of the metadata some rules read. All is a rule that goes through the whole map, or one
 // nobody looked into yet.
 type MetadataReads struct {
-	All  bool
-	Keys []string
+	All  bool     `json:"all,omitempty"`
+	Keys []string `json:"keys,omitempty"`
 }
 
 func (m MetadataReads) Join(other MetadataReads) MetadataReads {

@@ -1,7 +1,6 @@
 package command
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"time"
@@ -59,15 +58,11 @@ func (c *Commands) Decide(ctx context.Context, in DecideInput) (DecideOutput, er
 	if err := policyapi.CheckContextOwner(in.Request.Context, in.Service); err != nil {
 		return DecideOutput{}, err
 	}
-	hash, err := in.Request.Hash()
-	if err != nil {
-		return DecideOutput{}, err
-	}
 	for range maxOpenings {
 		var out DecideOutput
-		err = c.store.RunInTx(ctx, func(ctx context.Context) error {
+		err := c.store.RunInTx(ctx, func(ctx context.Context) error {
 			var txErr error
-			out, txErr = c.decideInTx(ctx, in, hash)
+			out, txErr = c.decideInTx(ctx, in)
 			return txErr
 		})
 		if err != nil || !out.lapsed {
@@ -77,7 +72,7 @@ func (c *Commands) Decide(ctx context.Context, in DecideInput) (DecideOutput, er
 	return DecideOutput{}, errStillLapsed
 }
 
-func (c *Commands) decideInTx(ctx context.Context, in DecideInput, hash []byte) (DecideOutput, error) {
+func (c *Commands) decideInTx(ctx context.Context, in DecideInput) (DecideOutput, error) {
 	opening, err := c.store.Open(ctx, in.Key, in.Request.Context)
 	if err != nil {
 		return DecideOutput{}, err
@@ -88,11 +83,15 @@ func (c *Commands) decideInTx(ctx context.Context, in DecideInput, hash []byte) 
 		if idErr != nil {
 			return DecideOutput{}, idErr
 		}
-		decision := domain.NewDecision(id, in.Key, hash, in.Request, now)
+		decision := domain.NewDecision(id, in.Key, in.Request, now)
 		return c.evaluate(ctx, decision, in.Request, opening.InForce, now, nil, c.store.CreateDecision)
 	}
 	existing := *opening.Existing
-	other := !bytes.Equal(existing.RequestHash, hash)
+	repeated, err := opening.IsRepeatedBy(in.Request)
+	if err != nil {
+		return DecideOutput{}, err
+	}
+	other := !repeated
 	if other && (in.Service == "" || existing.Context != in.Request.Context) {
 		return DecideOutput{}, errs.New(errs.IdempotencyKeyReused, "")
 	}
@@ -112,7 +111,7 @@ func (c *Commands) decideInTx(ctx context.Context, in DecideInput, hash []byte) 
 	if !locked.CanGiveWay() {
 		held = nil
 	}
-	locked.Replace(hash, in.Request)
+	locked.Replace(in.Request)
 	return c.evaluate(ctx, locked, in.Request, opening.InForce, now, held, c.store.SaveAttempt)
 }
 

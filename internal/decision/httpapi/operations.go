@@ -27,6 +27,8 @@ var createDecisionOperation = httpkit.Operation{
 		"| expired or released | a new evaluation, with a higher `attempt` |\n" +
 		"| confirmed | `settled` |\n\n" +
 		"The same key with another request is `422` `KUMI-0008`. The key belongs to your app: another app may use the same.\n" +
+		"Metadata that no rule read when the decision was made is not kept, so it is not compared: another value in it is the\n" +
+		"same request. Once the request is deleted, after 90 days by default, any repeat of its key is `422` `KUMI-0008`.\n" +
 		"For a service of Kumi, as Kura, the new request takes the place of a reserved one, with a higher `attempt`. A\n" +
 		"decision that is denied, in review or confirmed answers what it already said, with `other_request` true.\n\n" +
 		"A `503` `KUMI-0015` says nothing about the transaction: do not go on, and repeat the request with the same key.\n\n" +
@@ -59,7 +61,8 @@ var createUnguardedOperation = httpkit.Operation{
 		"The limits and the rules follow `occurred_at`, from 31 days ago until now. A report that comes a day late counts on\n" +
 		"the day of the transaction.\n\n" +
 		"Send the id of the transaction as the `Idempotency-Key`: repeating the report counts nothing. The same key with\n" +
-		"another request is `422` `KUMI-0008`.",
+		"another request is `422` `KUMI-0008`, and so is any repeat once the request is deleted, after 90 days by\n" +
+		"default. Metadata that no rule read is not kept nor compared: another value in it is the same request.",
 	Response: "The decision, confirmed", IdempotencyKey: true,
 	Errors: []errs.Definition{
 		errs.Conflict, errs.IdempotencyKeyRequired, errs.IdempotencyKeyReused, errs.IdempotencyInProgress, errcodes.ContextNotBound, errcodes.ContextReserved, errcodes.AmountOverflow,

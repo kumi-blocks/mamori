@@ -71,19 +71,23 @@ const (
 
 	tryLockRequest = `SELECT pg_try_advisory_xact_lock(hashtextextended($1 || ' decision ' || $2 || ' ' || $3, 0))`
 
-	decisionColumns = `id, client_id, idempotency_key, request_hash, context, operation, asset, amount, policy_id, policy_version,
+	decisionColumns = `id, client_id, idempotency_key, context, operation, asset, amount, policy_id, policy_version,
 mode, status, attempt, outcome, verdict, findings, late, confirmed_amount, created_at, decided_at, expires_at, settled_at,
 occurred_at, unguarded_reason`
 
 	selectDecision = `SELECT ` + decisionColumns + ` FROM decisions `
 
+	selectOpened = `SELECT ` + decisionColumns + `,
+    (SELECT q.request FROM decision_requests q WHERE q.tenant_id = d.tenant_id AND q.decision_id = d.id)
+FROM decisions d WHERE client_id = $1 AND idempotency_key = $2`
+
 	insertDecision = `INSERT INTO decisions (tenant_id, ` + decisionColumns + `)
 VALUES (current_setting('kumi.tenant_id')::uuid, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18,
-$19, $20, $21, $22, $23, $24)`
+$19, $20, $21, $22, $23)`
 
 	updateAttempt = `UPDATE decisions SET policy_id = $2, policy_version = $3, mode = $4, status = $5, attempt = $6, outcome = $7,
 verdict = $8, findings = $9, decided_at = $10, expires_at = $11, settled_at = $12,
-request_hash = $13, operation = $14, asset = $15, amount = $16
+operation = $13, asset = $14, amount = $15
 WHERE id = $1`
 
 	updateSettled = `UPDATE decisions SET status = $2, late = $3, confirmed_amount = $4, settled_at = $5 WHERE id = $1`
@@ -145,8 +149,8 @@ func (s *Store) Open(ctx context.Context, key domain.Key, contextName string) (d
 		batch.Queue(tryLockRequest, tenant.ID.String(), key.ClientID, key.Value).QueryRow(func(row pgx.Row) error {
 			return row.Scan(&locked)
 		})
-		batch.Queue(selectDecision+`WHERE client_id = $1 AND idempotency_key = $2`, key.ClientID, key.Value).QueryRow(func(row pgx.Row) error {
-			decision, scanErr := scanDecision(row)
+		batch.Queue(selectOpened, key.ClientID, key.Value).QueryRow(func(row pgx.Row) error {
+			decision, scanErr := scanDecision(row, &out.Request)
 			if errors.Is(scanErr, pgx.ErrNoRows) {
 				return nil
 			}
@@ -296,7 +300,7 @@ func (s *Store) CreateDecision(ctx context.Context, d domain.Decision, request d
 		occurredAt, unguardedReason = &d.Unguarded.OccurredAt, &d.Unguarded.Reason
 	}
 	return s.save(ctx, "create_decision", d, request, hold, func(batch *pgx.Batch) {
-		batch.Queue(insertDecision, d.ID, d.ClientID, d.IdempotencyKey, d.RequestHash, d.Context, d.Operation, d.Asset, d.Amount,
+		batch.Queue(insertDecision, d.ID, d.ClientID, d.IdempotencyKey, d.Context, d.Operation, d.Asset, d.Amount,
 			d.PolicyID, d.PolicyVersion, d.Mode, d.Status, d.Attempt, d.Outcome, d.Verdict, findings, d.Late, d.ConfirmedAmount,
 			d.CreatedAt, d.DecidedAt, d.ExpiresAt, d.SettledAt, occurredAt, unguardedReason)
 	})
@@ -344,7 +348,7 @@ func encodeFindings(d domain.Decision) ([]byte, error) {
 
 func queueAttempt(batch *pgx.Batch, d domain.Decision, findings []byte) {
 	batch.Queue(updateAttempt, d.ID, d.PolicyID, d.PolicyVersion, d.Mode, d.Status, d.Attempt, d.Outcome, d.Verdict, findings,
-		d.DecidedAt, d.ExpiresAt, d.SettledAt, d.RequestHash, d.Operation, d.Asset, d.Amount)
+		d.DecidedAt, d.ExpiresAt, d.SettledAt, d.Operation, d.Asset, d.Amount)
 }
 
 func (s *Store) save(ctx context.Context, operation string, d domain.Decision, request domain.Request, hold domain.Hold, queueDecision func(*pgx.Batch)) ([]domain.Reserved, error) {
@@ -413,16 +417,17 @@ func (s *Store) send(ctx context.Context, operation string, batch *pgx.Batch) er
 	})
 }
 
-func scanDecision(row pgx.Row) (domain.Decision, error) {
+// scanDecision reads decisionColumns, and into more what the query selects after them.
+func scanDecision(row pgx.Row, more ...any) (domain.Decision, error) {
 	var (
 		d               domain.Decision
 		findings        []byte
 		occurredAt      *time.Time
 		unguardedReason *domain.UnguardedReason
 	)
-	err := row.Scan(&d.ID, &d.ClientID, &d.IdempotencyKey, &d.RequestHash, &d.Context, &d.Operation, &d.Asset, &d.Amount,
+	err := row.Scan(append([]any{&d.ID, &d.ClientID, &d.IdempotencyKey, &d.Context, &d.Operation, &d.Asset, &d.Amount,
 		&d.PolicyID, &d.PolicyVersion, &d.Mode, &d.Status, &d.Attempt, &d.Outcome, &d.Verdict, &findings, &d.Late, &d.ConfirmedAmount,
-		&d.CreatedAt, &d.DecidedAt, &d.ExpiresAt, &d.SettledAt, &occurredAt, &unguardedReason)
+		&d.CreatedAt, &d.DecidedAt, &d.ExpiresAt, &d.SettledAt, &occurredAt, &unguardedReason}, more...)...)
 	if err != nil {
 		return domain.Decision{}, err
 	}

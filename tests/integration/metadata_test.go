@@ -40,6 +40,13 @@ func (i instance) editDraft(policyID string, revision int, content string) {
 	i.require(i.asPerson(http.MethodPut, "/policies/"+policyID+"/draft", fmt.Sprintf(`{"revision":%d,%s}`, revision, content)), http.StatusOK)
 }
 
+// publishDraft puts content in force over the first version.
+func (i instance) publishDraft(policyID, content string) {
+	i.t.Helper()
+	i.editDraft(policyID, 1, content)
+	i.require(i.asPerson(http.MethodPost, "/policies/"+policyID+"/publish", `{"revision":2}`), http.StatusOK)
+}
+
 func TestOnlyTheMetadataARuleReadsIsKept(t *testing.T) {
 	api := newTenantInstance(t)
 	policyID := api.bind(channelRule, "enforce")
@@ -48,7 +55,6 @@ func TestOnlyTheMetadataARuleReadsIsKept(t *testing.T) {
 	first := api.require(api.decide("k", body), http.StatusCreated)
 	api.requireRequest(first.id(), map[string]any{"channel": "app"}, "document", "risk")
 	api.requireField(api.require(api.decide("k", body), http.StatusCreated), "id", first.id())
-	api.requireCode(api.decide("k", withMetadata(`{"channel":"app","document":"11144477736","risk":"high"}`)), http.StatusUnprocessableEntity, "KUMI-0008")
 
 	unguarded := api.require(api.asApp(gateway, http.MethodPost, "/decisions/unguarded", strings.TrimSuffix(body, "}")+
 		`,"occurred_at":"`+api.clock.Now().Format(time.RFC3339Nano)+`","reason":"observed"}`, map[string]string{"Idempotency-Key": "u"}), http.StatusCreated)
@@ -71,25 +77,96 @@ func TestOnlyTheMetadataARuleReadsIsKept(t *testing.T) {
 		}
 	}
 
+	// Not even something to find the value from: the only copy of the request is the one that was cut.
+	if found := queryInt(t, conn, `SELECT count(*) FROM information_schema.columns
+WHERE table_schema = current_schema() AND table_name LIKE 'decision%' AND data_type = 'bytea'`); found != 0 {
+		t.Errorf("%d columns of the decisions may have a hash of the request", found)
+	}
+
 	api.editDraft(policyID, 2, everyKey)
 	all := api.require(api.decide("all", body), http.StatusCreated)
 	api.requireRequest(all.id(), map[string]any{"channel": "app", "document": document, "risk": "high"})
 }
 
-// A policy saved before the columns has them empty, and keeps everything until somebody saves it again.
-func TestAPolicyNobodyLookedIntoKeepsEverything(t *testing.T) {
-	api := newTenantInstance(t)
-	policyID := api.bind(channelRule, "off")
-	conn := connect(t, adminURL, api.tenant.ID)
-	if _, err := conn.Exec(t.Context(), `UPDATE policies SET draft_metadata = NULL, published_metadata = NULL WHERE id = $1`, policyID); err != nil {
-		t.Fatal(err)
+// The same request has to get the same answer whatever happened to the policy meanwhile, so the keys that were kept with
+// the first one say what is compared.
+func TestARepeatIsComparedByWhatWasKeptOfTheFirst(t *testing.T) {
+	const (
+		sent         = `{"channel":"app","risk":"low"}`
+		otherRisk    = `{"channel":"app","risk":"medium"}`
+		otherChannel = `{"channel":"web","risk":"low"}`
+		newKey       = `{"channel":"app","risk":"low","document":"` + document + `"}`
+	)
+	tests := []struct {
+		name string
+		// first is what the policy reads when the request comes, and change what happens before it is repeated.
+		first   string
+		change  func(api instance, policyID string)
+		same    []string
+		another []string
+	}{
+		{
+			name: "nothing changed", first: channelRule,
+			change: func(instance, string) {},
+			same:   []string{sent, otherRisk, newKey}, another: []string{otherChannel, `{"risk":"low"}`},
+		},
+		{
+			name: "a draft reads another key", first: channelRule,
+			change: func(api instance, policyID string) { api.editDraft(policyID, 1, riskRule) },
+			same:   []string{sent, otherRisk, newKey}, another: []string{otherChannel},
+		},
+		{
+			name: "the version reads another key and not the first anymore", first: channelRule,
+			change: func(api instance, policyID string) { api.publishDraft(policyID, riskRule) },
+			same:   []string{sent, otherRisk, newKey}, another: []string{otherChannel},
+		},
+		{
+			name: "the version reads every key now", first: channelRule,
+			change: func(api instance, policyID string) { api.publishDraft(policyID, everyKey) },
+			same:   []string{sent, otherRisk, newKey}, another: []string{otherChannel},
+		},
+		{
+			name: "the version read every key", first: everyKey,
+			change: func(api instance, policyID string) { api.publishDraft(policyID, channelRule) },
+			same:   []string{sent}, another: []string{otherRisk, otherChannel, newKey},
+		},
 	}
-	old := api.require(api.decide("old", withMetadata(`{"document":"`+document+`"}`)), http.StatusCreated)
-	api.requireRequest(old.id(), map[string]any{"document": document})
-	api.editDraft(policyID, 1, riskRule)
-	api.require(api.asPerson(http.MethodPost, "/policies/"+policyID+"/publish", `{"revision":2}`), http.StatusOK)
-	now := api.require(api.decide("now", withMetadata(`{"document":"`+document+`"}`)), http.StatusCreated)
-	api.requireRequest(now.id(), nil, "document")
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			api := newTenantInstance(t)
+			policyID := api.bind(tt.first, "advisory")
+			unguarded := func(metadata string) response {
+				return api.asApp(gateway, http.MethodPost, "/decisions/unguarded", strings.TrimSuffix(withMetadata(metadata), "}")+
+					`,"occurred_at":"2026-03-10T11:00:00.5-03:00","reason":"observed"}`, map[string]string{"Idempotency-Key": "u"})
+			}
+			decided := api.require(api.decide("k", withMetadata(sent)), http.StatusCreated).id()
+			reported := api.require(unguarded(sent), http.StatusCreated).id()
+			tt.change(api, policyID)
+			for _, metadata := range tt.same {
+				api.requireField(api.require(api.decide("k", withMetadata(metadata)), http.StatusCreated), "id", decided)
+				api.requireField(api.require(unguarded(metadata), http.StatusCreated), "id", reported)
+			}
+			for _, metadata := range tt.another {
+				api.requireCode(api.decide("k", withMetadata(metadata)), http.StatusUnprocessableEntity, "KUMI-0008")
+				api.requireCode(unguarded(metadata), http.StatusUnprocessableEntity, "KUMI-0008")
+			}
+		})
+	}
+}
+
+// A new attempt is a new evaluation, so it is kept by the policy of its own time.
+func TestANewAttemptIsKeptByThePolicyInForce(t *testing.T) {
+	api := newTenantInstance(t)
+	policyID := api.bind(channelRule, "enforce")
+	id := api.require(api.decide("k", withMetadata(`{"channel":"app","risk":"low"}`)), http.StatusCreated).id()
+	api.require(api.settle(id, "release", `{"attempt":1}`), http.StatusOK)
+	api.publishDraft(policyID, riskRule)
+
+	again := api.require(api.decide("k", withMetadata(`{"channel":"app","risk":"medium"}`)), http.StatusCreated)
+	api.requireField(again, "attempt", 2.0)
+	api.requireRequest(id, map[string]any{"risk": "medium"}, "channel")
+	api.requireField(api.require(api.decide("k", withMetadata(`{"channel":"web","risk":"medium"}`)), http.StatusCreated), "attempt", 2.0)
+	api.requireCode(api.decide("k", withMetadata(`{"channel":"app","risk":"low"}`)), http.StatusUnprocessableEntity, "KUMI-0008")
 }
 
 func TestASimulationSaysWhatItCannotKnow(t *testing.T) {

@@ -52,7 +52,6 @@ type Decision struct {
 	ID             ids.UUID
 	ClientID       string
 	IdempotencyKey string
-	RequestHash    []byte
 
 	Context   string
 	Operation string
@@ -79,9 +78,9 @@ type Decision struct {
 	Unguarded *Unguarded
 }
 
-func NewDecision(id ids.UUID, key Key, hash []byte, request Request, now time.Time) Decision {
+func NewDecision(id ids.UUID, key Key, request Request, now time.Time) Decision {
 	return Decision{
-		ID: id, ClientID: key.ClientID, IdempotencyKey: key.Value, RequestHash: hash, Context: request.Context,
+		ID: id, ClientID: key.ClientID, IdempotencyKey: key.Value, Context: request.Context,
 		Operation: request.Operation, Asset: request.Asset, Amount: request.Amount, CreatedAt: now,
 		Unguarded: request.Unguarded,
 	}
@@ -131,8 +130,8 @@ func (d Decision) CanDecideAgain() bool {
 func (d Decision) CanGiveWay() bool { return d.Status == StatusReserved }
 
 // Replace puts another request under the key of the decision. Decide then answers it.
-func (d *Decision) Replace(hash []byte, request Request) {
-	d.RequestHash, d.Operation, d.Asset, d.Amount = hash, request.Operation, request.Asset, request.Amount
+func (d *Decision) Replace(request Request) {
+	d.Operation, d.Asset, d.Amount = request.Operation, request.Asset, request.Amount
 }
 
 // IsLapsed is true from the deadline until the expiry worker gets to the decision.
